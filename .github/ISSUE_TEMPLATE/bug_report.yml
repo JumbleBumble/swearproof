@@ -1,0 +1,30 @@
+name: Bug report
+description: Report unexpected package behavior or an API problem.
+body:
+    - type: input
+      id: version
+      attributes:
+          label: Swearproof version
+      validations:
+          required: true
+    - type: input
+      id: environment
+      attributes:
+          label: Runtime and version
+          placeholder: Node.js 24, ESM
+      validations:
+          required: true
+    - type: textarea
+      id: reproduction
+      attributes:
+          label: Minimal reproduction
+          description: Include neutral example text and configuration. Do not include private or personal data.
+          render: typescript
+      validations:
+          required: true
+    - type: textarea
+      id: expected
+      attributes:
+          label: Expected and actual behavior
+      validations:
+          required: true

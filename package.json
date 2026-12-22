@@ -1,0 +1,89 @@
+{
+    "name": "swearproof",
+    "version": "0.1.0",
+    "private": false,
+    "description": "Unicode-aware text detection, obfuscation-resistant keyword matching, and censoring for configurable moderation policies.",
+    "license": "MIT",
+    "author": "Jumble",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/JumbleBumble/swearproof.git"
+    },
+    "homepage": "https://github.com/JumbleBumble/swearproof#readme",
+    "bugs": {
+        "url": "https://github.com/JumbleBumble/swearproof/issues"
+    },
+    "type": "module",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist",
+        "src",
+        "examples",
+        "README.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "docs/mapping-sources.md",
+        "docs/api.md",
+        "docs/configuration.md",
+        "docs/compatibility.md"
+    ],
+    "engines": {
+        "node": ">=18.0.0"
+    },
+    "keywords": [
+        "unicode",
+        "text-detection",
+        "confusables",
+        "moderation",
+        "obfuscation",
+        "profanity-filter",
+        "content-moderation",
+        "keyword-matching",
+        "censor",
+        "typescript"
+    ],
+    "scripts": {
+        "build": "node scripts/swearproof-build.mjs",
+        "test": "npm run build && vitest run --config vitest.config.ts --maxWorkers=2",
+        "typecheck": "tsc -p tsconfig.json --noEmit",
+        "format": "prettier --check .",
+        "format:fix": "prettier --write .",
+        "format:check": "prettier --check .",
+        "test:watch": "node scripts/swearproof-test-watch.mjs",
+        "examples:check": "npm run build && tsc -p tsconfig.examples.json && node scripts/swearproof-examples.mjs",
+        "smoke": "npm run build && node scripts/swearproof-package-smoke.mjs",
+        "prepack": "npm run build",
+        "notices:collect": "node scripts/swearproof-runtime-notices.mjs --write",
+        "notices:verify": "node scripts/swearproof-runtime-notices.mjs",
+        "update:uts39": "node scripts/update-uts39-confusables.mjs",
+        "verify:uts39": "npm run build --silent && node scripts/swearproof-verify-uts39.mjs",
+        "audit:orientation": "npm run build --silent && node scripts/swearproof-orientation-audit.mjs",
+        "lint": "eslint src tests examples scripts/*.mjs",
+        "check:source": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run examples:check && npm run notices:verify",
+        "check": "npm run check:source && npm run smoke",
+        "ci:local": "npm ci --include=dev --no-audit && npm run check",
+        "release:check": "node scripts/swearproof-release-check.mjs"
+    },
+    "dependencies": {
+        "bidi-js": "^1.1.0",
+        "confusables": "^1.1.1"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@types/node": "^24.3.0",
+        "eslint": "^10.17.0",
+        "fast-check": "^4.11.0",
+        "prettier": "^3.6.2",
+        "typescript": "^5.9.2",
+        "typescript-eslint": "^8.76.0",
+        "vitest": "^4.1.12"
+    },
+    "sideEffects": false
+}

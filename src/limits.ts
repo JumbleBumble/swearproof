@@ -1,0 +1,21 @@
+/** Fixed upper bounds shared by the public API and validation. */
+export const SWEARPROOF_LIMITS = Object.freeze({
+    inputCodeUnits: 16_384,
+    fragmentCount: 16,
+    fragmentCodeUnits: 4_096,
+    fragmentTotalCodeUnits: 8_192,
+    entriesPerList: 1_024,
+    entryCodeUnits: 256,
+    listCodeUnits: 16_384,
+    cacheEntries: 1_024,
+    structuredRules: 64,
+    scanMatches: 65_536,
+    scanEvidenceUnits: 524_288,
+    scanCandidates: 262_144,
+    keywordExtraRepetitions: 256,
+    orientationTokenCodePoints: 256,
+    orientationCandidates: 16,
+    bidirectionalCodeUnits: 4_096,
+    decoderInputCodePoints: 4_096,
+    decoderPayloadBytes: 256,
+});
