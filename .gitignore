@@ -1,0 +1,15 @@
+/dist
+/node_modules
+/.cache
+/coverage
+/data
+/reports
+/temp
+*.tgz
+*.log
+.env
+.env.*
+
+# Local release output and credentials
+/.release/
+.npmrc

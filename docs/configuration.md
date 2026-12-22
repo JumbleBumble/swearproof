@@ -1,0 +1,133 @@
+# Configuration reference
+
+Import the named `Swearproof` class and optional configuration type:
+
+```ts
+import { Swearproof, type SwearproofOptions } from 'swearproof';
+
+const options: SwearproofOptions = { blockedWords: ['example'] };
+const issues = Swearproof.validateOptions(options);
+const detector = new Swearproof(options);
+```
+
+Constructors validate the configuration and compile the rules. Empty configuration detects nothing. Unknown keys, invalid types, empty patterns and values beyond supported bounds are rejected; `validateOptions` returns issues without creating a detector.
+
+## Top-level options
+
+| Option               | Type                      | Default                     | Meaning                                                                            |
+| -------------------- | ------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
+| `blockedWords`       | readonly string[]         | []                          | Unicode-aware keywords with edge wildcard syntax                                   |
+| `rawBlockedPatterns` | readonly string[]         | []                          | Case-insensitive literal substrings of the original input, not regular expressions |
+| `allowedWords`       | readonly string[]         | []                          | Exceptions covering keyword matches                                                |
+| `rules`              | readonly SwearproofRule[] | []                          | Independently identified keyword or literal rules                                  |
+| `detection`          | DetectionOptions          | All enabled                 | Keyword technique switches                                                         |
+| `steganography`      | object                    | Disabled, action log        | Optional style-bit payload scanning                                                |
+| `cache`              | object                    | Enabled, maximumEntries 128 | Instance retention controls                                                        |
+| `privacy`            | object                    | retainInput true            | Override input-derived cache retention                                             |
+| `budget`             | ScanBudgetOptions         | Exported maxima             | Bound cumulative scan work                                                         |
+
+Legacy keyword patterns accept `cat` for a word, `cat*` for a prefix, `*cat` for a suffix and `*cat*` for a substring. Allowlists use the same edge syntax and suppress a covered keyword match; separate partially overlapping exceptions do not combine to cover a larger match. Raw patterns are literal substrings before normalization, ignore keyword allowlists and are not regular expressions.
+
+## Structured rules
+
+| Property        | Type                                                            | Default  |
+| --------------- | --------------------------------------------------------------- | -------- |
+| `id`            | Unique nonempty string (max 256 code units)                     | Required |
+| `term`          | Nonempty string (max 256 code units)                            | Required |
+| `mode`          | `'keyword' \| 'literal'`                                        | Required |
+| `boundary`      | `'whole-input' \| 'word' \| 'prefix' \| 'suffix' \| 'contains'` | word     |
+| `caseSensitive` | boolean (literal only)                                          | false    |
+| `category`      | string (max 256 code units)                                     | Omitted  |
+| `action`        | `'enforce' \| 'review'`                                         | enforce  |
+| `allowedWords`  | readonly string[]                                               | []       |
+
+Keyword rules use the same obfuscation-resistant techniques as legacy keywords. Literal rules compare original input without transformations. Asterisks in a structured term are ordinary characters. The boundary options are:
+
+| Boundary    | For term `cat`                                  |
+| ----------- | ----------------------------------------------- |
+| whole-input | Entire input (normalization-aware for keywords) |
+| word        | Both sides must be word boundaries              |
+| prefix      | Beginning of a word, e.g. catapult              |
+| suffix      | End of a word, e.g. bobcat                      |
+| contains    | Anywhere, e.g. concatenate                      |
+
+The explicit boundary check treats Unicode letters, numbers, combining marks and underscores as word characters. Keyword rules retain the underlying engine's matching constraints. Keyword boundaries ignore marks and formatting characters discarded by normalization. For transformed keyword text the boundary check uses the logical representation; whole-input additionally requires the original input to be covered.
+
+Review rules report informational findings even when the underlying detection is actionable. Enforce rules preserve underlying confidence and disposition. Multiple rules can report the same range independently. Keyword rules inherit global keyword allowlists and their wildcard syntax; literal rules use only their own literal exceptions (with the same case setting as the term).
+
+Use legacy lists for large dictionaries. Structured keyword scans run separately to preserve rule-specific exceptions.
+
+## Detection techniques
+
+All six switches default to true and affect keyword rules and exceptions, not raw or structured literals.
+
+| Switch          | Effect when enabled                                            |
+| --------------- | -------------------------------------------------------------- |
+| `confusables`   | Explicit, supplementary, observed visual and UTS #39 matching  |
+| `leetspeak`     | Direct ASCII digit/symbol aliases                              |
+| `separators`    | Skip inserted punctuation, symbols and whitespace              |
+| `repetitions`   | Allow extra repeated characters                                |
+| `orientation`   | Inspect candidate rotated representations                      |
+| `bidirectional` | Inspect visual-order bidi representations (informational only) |
+
+Baseline Unicode normalization (case folding, compatibility decomposition, enclosing forms, combining mark and ignorable-character removal) remains even when switches are disabled. Other enabled Unicode techniques can independently recognize similar glyphs. With separators off, configured whitespace and punctuation must match; with repetitions off, configured repetitions still match. Keyword matching and allowlists share the same native matching policy. Selected weaker aliases require a complete contiguous normalized keyword of four or more ASCII letters, exactly one reviewed non-ASCII substitution and at least three literal ASCII anchors. This extra path does not expand wildcard patterns or short keywords. Digit-shaped aliases also require leetspeak. For example, `зcho` can match exact keyword `echo`, while `*echo*` does not obtain this extra alias. Existing techniques may independently match other glyphs. Visual aliases are selective, not universal. If an ordinary spelling uses a symbol that is not recognized as a letter alias, add that exact spelling to `allowedWords` when it should be exempted from a shorter blocked keyword. For example, with `blockedWords: ["*pal*"]`, explicitly allow `["opal", "❤pal"]` if both spellings are intended to be exempt. Avoid broad wildcard allowances unless you intend to exempt every matching span.
+
+An orientation candidate needs at least three exact non-ASCII rotations in a token. An actionable orientation match requires at least three such rotations inside its actual spans, two distinct named turned forms, a configured term of at least four letters/digits, high representation confidence, and an actionable nested match. Ordinary phonetic text can meet these conditions. Bidi visual reordering is skipped for unsupported supplementary characters or length limits. The UTS #39 table is pinned to Unicode 16.0.0.
+
+### Encoded text
+
+| Property                | Default |
+| ----------------------- | ------- |
+| `steganography.enabled` | false   |
+| `steganography.action`  | log     |
+
+Opt in to framed style-bit payload detection. Log means the result is informational; the library never actually logs text. Enforce allows an actionable validated nested finding to remain actionable. Encoded evidence may contain decoded payload text. Be mindful of disclosure and prefer summary methods for minimal reporting.
+
+## Cache and privacy
+
+| Property               | Default             |
+| ---------------------- | ------------------- |
+| `cache.enabled`        | true                |
+| `cache.maximumEntries` | 128; integer 1–1024 |
+| `privacy.retainInput`  | true                |
+
+Setting retention false overrides cache enablement and prevents input-derived instance cache retention. Effective cache caps are 64 for tracked text and UTS39 results, and 128 for keyword and evidence results (or a lower configured maximum). The cache also uses an estimated 8 MiB weighted budget and skips oversized entries. This is not exact heap accounting. Call `clearCache()` to remove retained analysis data. No network transmission occurs.
+
+## Resource budgets
+
+Budget settings are positive integers, defaulting to the listed maximums.
+
+| Property                   | Default and maximum | Counts                                                    |
+| -------------------------- | ------------------- | --------------------------------------------------------- |
+| `budget.maximumMatches`    | 65,536              | Generated matches before deduplication                    |
+| `budget.maximumEvidence`   | 524,288             | Evidence records and source-span references               |
+| `budget.maximumCandidates` | 262,144             | Collected matching ranges, including exception candidates |
+
+A single scan shares these budgets across legacy and structured rules, allowlists, transformed scans and fragment join attempts. They bound cumulative work rather than the final result size alone. Dependencies can allocate a bounded batch before checking; the limits are not exact memory or time bounds. A budget abort returns no partial result; see the [diagnostics reference](api.md#detailed-analysis).
+
+## Fixed limits
+
+The frozen `SWEARPROOF_LIMITS` object exposes all of the following. Counts are UTF-16 code units unless explicitly marked otherwise.
+
+| Key                        | Value             |
+| -------------------------- | ----------------- |
+| inputCodeUnits             | 16,384            |
+| fragmentCount              | 16 (minimum 2)    |
+| fragmentCodeUnits          | 4,096             |
+| fragmentTotalCodeUnits     | 8,192             |
+| entriesPerList             | 1,024             |
+| entryCodeUnits             | 256               |
+| listCodeUnits              | 16,384            |
+| cacheEntries               | 1,024             |
+| structuredRules            | 64                |
+| scanMatches                | 65,536            |
+| scanEvidenceUnits          | 524,288           |
+| scanCandidates             | 262,144           |
+| keywordExtraRepetitions    | 256               |
+| orientationTokenCodePoints | 256 code points   |
+| orientationCandidates      | 16                |
+| bidirectionalCodeUnits     | 4,096             |
+| decoderInputCodePoints     | 4,096 code points |
+| decoderPayloadBytes        | 256 bytes         |
+
+Combined rule term and local exception length is bounded by listCodeUnits. Keyword rule global plus local exception lists must also satisfy the list count and length limits. Input over the public bounds throws instead of truncating.

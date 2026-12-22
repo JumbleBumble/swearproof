@@ -1,0 +1,35 @@
+name: Detection issue
+description: Report a false positive, missed detection or unexpected confidence or disposition.
+body:
+    - type: input
+      id: version
+      attributes:
+          label: Swearproof version
+      validations:
+          required: true
+    - type: dropdown
+      id: kind
+      attributes:
+          label: Detection issue
+          options:
+              - False positive
+              - Missed detection
+              - Unexpected confidence or disposition
+              - Incorrect source range
+      validations:
+          required: true
+    - type: textarea
+      id: reproduction
+      attributes:
+          label: Neutral reproduction
+          description: Include the input, configured rules, relevant options and invocation. Replace private text with a neutral equivalent.
+          render: typescript
+      validations:
+          required: true
+    - type: textarea
+      id: results
+      attributes:
+          label: Expected and actual results
+          description: Include a minimal sanitized result, if available.
+      validations:
+          required: true
