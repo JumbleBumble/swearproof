@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const npm = process.env.npm_execpath;
+const npm = process.env.SWEARPROOF_NPM_EXEC_PATH ?? process.env.npm_execpath;
 if (!npm) throw new Error('Use npm run release:check');
 
 function run(...args) {

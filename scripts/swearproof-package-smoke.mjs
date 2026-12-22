@@ -30,7 +30,7 @@ try {
     }
     const node = process.execPath;
     run(node, [npmCli, 'run', 'build']);
-    const [pack] = JSON.parse(
+    const packResult = JSON.parse(
         execFileSync(
             node,
             [
@@ -44,6 +44,9 @@ try {
             { cwd: root, encoding: 'utf8' },
         ),
     );
+    const pack = Array.isArray(packResult)
+        ? packResult[0]
+        : (packResult.swearproof ?? packResult);
     const filename = pack?.filename;
     if (!filename || !Array.isArray(pack.files))
         throw new Error('npm pack did not report a tarball and file list');
