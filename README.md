@@ -1,3 +1,7 @@
+[![npm version](https://img.shields.io/npm/v/swearproof)](https://www.npmjs.com/package/swearproof)
+[![npm downloads](https://img.shields.io/npm/dm/swearproof)](https://www.npmjs.com/package/swearproof)
+[![License](https://img.shields.io/npm/l/swearproof)](LICENSE)
+[![Node.js](https://img.shields.io/node/v/swearproof)](https://nodejs.org/)
 # Swearproof
 
 Swearproof is a configurable, Unicode-aware text-detection and censoring library for JavaScript and TypeScript. Detect caller-defined terms even when text uses alternative glyphs, inserted separators, repeated characters or orientation changes.
