@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+- Much faster scans with large word lists. Each word is now tried only where its first letter can appear.
+- Structured rules share normalization and transforms within a scan.
+- The keyword cache holds one entry per message instead of one per word, so repeat scans stay fast with more than 128 words.
+- Removed the per-match evidence cache, which slowed scans with many matches.
+- No API or detection changes.
+- Added `npm run bench`.
+
+First scan of a 16,000-character message on Node 22 (your timings will differ):
+
+| Rules                     | 0.2.0    | 0.3.0 |
+| ------------------------- | -------- | ----- |
+| 100 words                 | 96 ms    | 33 ms |
+| 1,000 words               | 801 ms   | 47 ms |
+| 1,000 blocked and allowed | 1,674 ms | 70 ms |
+| 64 structured rules       | 406 ms   | 43 ms |
+
 ## 0.2.0
 
 - Numeric-only leetspeak matches such as `455` are informational by default (`numericMatches`).

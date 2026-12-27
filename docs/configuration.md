@@ -136,7 +136,7 @@ Opt in to framed style-bit payload detection. Log means the result is informatio
 | `cache.maximumEntries` | 128; integer 1–1024 |
 | `privacy.retainInput`  | true                |
 
-Setting retention false overrides cache enablement and prevents input-derived instance cache retention. Effective cache caps are 64 for tracked text and UTS39 results, and 128 for keyword and evidence results (or a lower configured maximum). The cache also uses an estimated 8 MiB weighted budget and skips oversized entries. This is not exact heap accounting. Call `clearCache()` to remove retained analysis data. No network transmission occurs.
+Setting retention false overrides cache enablement and prevents input-derived instance cache retention. Effective cache caps are 64 for tracked text and UTS39 results, and 128 for keyword results (or a lower configured maximum). Each keyword entry covers one searched text and all block-list terms. The cache also uses an estimated 8 MiB weighted budget and skips oversized entries. This is not exact heap accounting. Call `clearCache()` to remove retained analysis data. No network transmission occurs.
 
 ## Resource budgets
 

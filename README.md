@@ -3,24 +3,43 @@
 [![License](https://img.shields.io/npm/l/swearproof)](LICENSE)
 [![Node.js](https://img.shields.io/node/v/swearproof)](https://nodejs.org/)
 
-# Swearproof
+# Swearproof: Unicode-aware profanity filter for JavaScript and TypeScript
 
-Swearproof is a configurable, Unicode-aware text-detection and censoring library for JavaScript and TypeScript. Detect caller-defined terms even when text uses alternative glyphs, inserted separators, repeated characters or orientation changes.
+`swearproof` is a configurable bad word filter and content moderation library for Node.js. It detects and censors the words you choose, even when they are disguised, in chat messages, comments, usernames and any other text.
+
+Building a Discord bot? [swearproof-discord](https://github.com/JumbleBumble/swearproof-discord) ([npm](https://www.npmjs.com/package/swearproof-discord)) adds auto-moderation for discord.js on top of this library.
+
+## What it catches
+
+With `example` on your block list, these are detected:
+
+| Evasion               | Input                               |
+| --------------------- | ----------------------------------- |
+| Fullwidth characters  | `ｅｘａｍｐｌｅ`                    |
+| Fancy Unicode letters | `𝖊𝖝𝖆𝖒𝖕𝖑𝖊`                           |
+| Lookalike letters     | `exаmple` (Cyrillic `а`)            |
+| Invisible characters  | `e​x​a​m​p​l​e` (zero-width spaces) |
+| Separators            | `e.x.a.m.p.l.e`                     |
+| Leetspeak             | `ex4mple`                           |
+| Repeated letters      | `exaaaample`                        |
+| Letter emoji          | `🇪 🇽 🇦 🇲 🇵 🇱 🇪`                     |
+| Split messages        | `exam` then `ple` (with fragments)  |
+
+Detection is heuristic, so no filter catches everything.
 
 ## Features
 
-- Configurable keyword, literal and wildcard matching with allowlists.
-- Structured rules with IDs, categories, boundaries and review policies.
-- Detection across multiple ordered text fragments.
-- Confidence, original UTF-16 source ranges and method evidence.
-- Grapheme-aware censoring and highlighting.
-- Optional encoded-text scanning, privacy controls and resource diagnostics.
+- **Disguise detection:** confusables, leetspeak, separators, repeated letters, invisible characters and upside-down text.
+- **Evasion scoring:** uncertain lookalikes are enforced when there is evidence such as mixed scripts.
+- **Fewer false positives:** plain numbers such as `455` are not censored by default.
+- **Censoring and highlighting:** grapheme-aware masking and original source ranges.
+- **Custom rules:** keywords, literals, wildcards, allowlists, categories and review-only actions.
+- **Split message detection:** find terms spread across ordered text fragments.
+- **Privacy and limits:** data-minimized summaries, scan diagnostics and resource budgets.
 
-Swearproof does not include a word list, make network requests, or take moderation actions. You define the rules and decide what to do with findings.
+No word list is included, and no network requests are made. You define the rules and decide what to do with findings.
 
 ## Installation
-
-To install from npm:
 
 ```sh
 npm install swearproof
@@ -28,15 +47,7 @@ npm install swearproof
 
 The package uses ESM and includes TypeScript declarations. Its runtime compatibility floor is Node.js 18; use a maintained Node.js LTS release for production (22, 24 or 26 at the time of preparation). Use Node.js 24 for development.
 
-To run from a source checkout:
-
-```sh
-npm ci
-npm run build
-npm run examples:check
-```
-
-## Quick start
+## Quick start: detect and censor profanity
 
 ```ts
 import { Swearproof } from 'swearproof';
@@ -50,16 +61,61 @@ detector.hasMatch('ｅｘａｍｐｌｅ'); // true
 detector.censor('Hello ｅｘａｍｐｌｅ!'); // 'Hello *******!'
 ```
 
-Reuse a detector for a given policy. Use `hasMatch()` for an actionable decision or `analyze()` for detailed findings. Scans are synchronous; invalid input or exhausted work budgets throw instead of silently returning false. A result may be informational rather than actionable; informational findings do not count toward the boolean decision or censoring by default.
+Reuse a detector for a given policy. Use `hasMatch()` for an actionable decision or `analyze()` for detailed findings. Scans are synchronous; invalid input or exhausted work budgets throw instead of silently returning false. Informational findings do not count toward the boolean decision or censoring by default.
+
+## Check usernames and other input
 
 ```ts
 import { Swearproof } from 'swearproof';
+import assert from 'node:assert';
 
-const detector = new Swearproof({ blockedWords: ['example'] });
-const result = detector.analyze('An ｅｘａｍｐｌｅ');
-if (result?.disposition === 'actionable') {
-    console.log(result.matches);
+const detector = new Swearproof({
+    rules: [
+        {
+            id: 'reserved',
+            term: 'admin',
+            mode: 'keyword',
+            boundary: 'contains',
+        },
+    ],
+});
+
+function isAllowedUsername(name: string): boolean {
+    return !detector.hasMatch(name);
 }
+
+assert(isAllowedUsername('river'));
+assert(!isAllowedUsername('Adm1n_Support'));
+```
+
+`hasMatch()` returns `true` only for actionable findings. Use `analyze()` when you also want the informational ones.
+
+## Extreme disguises
+
+The default settings catch all of these. Some lines contain invisible characters.
+
+```ts
+import { Swearproof } from 'swearproof';
+import assert from 'node:assert';
+
+const detector = new Swearproof({
+    blockedWords: ['idiot', 'stupid', 'shit', 'scam'],
+});
+
+const disguised = [
+    '𝖎𝖉𝖎𝖔𝖙', // Fraktur letters
+    '𝓲ⓓ𝕚𝐨𝔱', // a different alphabet for every letter
+    '5𝕥ⓤ🅿1ｄ', // leetspeak, double-struck, circled, squared and fullwidth
+    's̴̢̛t̵̨͝u̶͜͠p̷̧͘i̸̡͝d̴̨̛', // "glitch" text buried in combining marks
+    '🇸 🇨 🇦 🇲', // flag emoji letters
+    'ʇıɥs', // upside down
+    'ѕсаm', // mostly Cyrillic
+    '$$ 7 u u u p !! d', // symbols, spacing and stretching
+    '$$$ h h h 1 1 1 ||| 7 7 7', // no letter of "shit" except h
+    '1​.​d​.​1​.​0​.​7', // leet, dots, invisible characters
+];
+
+for (const text of disguised) assert(detector.hasMatch(text), text);
 ```
 
 ## Configuration
@@ -112,6 +168,30 @@ See the [configuration reference](docs/configuration.md) for every option, its d
 
 The package also exports `getMatchRanges`, `censorResult`, `SWEARPROOF_LIMITS`, typed errors and the public TypeScript types. See the [API reference](docs/api.md) for signatures, result fields, offsets, errors, diagnostics and censor options.
 
+## FAQ
+
+### Does it include a swear word list?
+
+No. You supply the words and allowed exceptions, so the rules match your app and language.
+
+### Can I use it without TypeScript?
+
+Yes. It is an ESM package that works from JavaScript. TypeScript declarations are included.
+
+### How do I allow a word that gets caught?
+
+Add it to `allowedWords`. Rules can also have their own exceptions.
+
+### Why is a lookalike reported but not blocked?
+
+Weak evidence gives an informational finding. See [evasion scoring](docs/configuration.md#evasion-scoring) to tune this.
+
+## Documentation
+
+- [Configuration](docs/configuration.md): every option, default and limit.
+- [API](docs/api.md): methods, results and errors.
+- [Compatibility](docs/compatibility.md): Node.js, CommonJS and browser notes.
+
 ## Examples
 
 The [examples directory](examples/) contains runnable TypeScript examples. Each uses the package's root import and asserts its expected behavior.
@@ -131,7 +211,7 @@ Run all examples with `npm run examples:check` after installing development depe
 
 ## Performance and privacy
 
-Reuse a configured detector for repeated scans. Caches are instance-local and bounded. Use `privacy: { retainInput: false }` to prevent input-derived instance cache entries or use the summary methods to reduce returned data. These options do not erase caller strings or avoid temporary allocations.
+Reuse a configured detector for repeated scans. Caches are instance-local and bounded. Scans index where each term can start, so large word lists cost far less than one pass per term; run `npm run bench` in the source repository to measure scan times on your machine, reported in milliseconds (ms). Use `privacy: { retainInput: false }` to prevent input-derived instance cache entries or use the summary methods to reduce returned data. These options do not erase caller strings or avoid temporary allocations.
 
 Detailed analysis exposes encountered limitations and budget aborts. Use it before treating a result as complete. Budgets are counts, not CPU deadlines or exact memory bounds; isolate scans where hard deadlines are necessary. See [resource and privacy options](docs/configuration.md#resource-budgets) and [detailed diagnostics](docs/api.md#detailed-analysis).
 

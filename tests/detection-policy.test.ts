@@ -128,7 +128,6 @@ describe('minimal results and fragment policies', () => {
             'trackedTextCache',
             'utsSkeletonCache',
             'keywordMatchesCache',
-            'evidenceCache',
         ])
             expect(caches[key].size).toBe(0);
     });

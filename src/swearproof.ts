@@ -54,6 +54,8 @@ import {
     type TransformedText,
 } from './normalization/source-tracking.js';
 import { SUPPLEMENTARY_VISUAL_CONFUSABLES } from './supplementary-confusables.js';
+import { StartIndex, type StartRules } from './matching/start-index.js';
+import { ScanMemo } from './scan-memo.js';
 import { createBidirectionalRepresentation } from './transformations/bidirectional.js';
 import {
     createOrientationRepresentations,
@@ -99,6 +101,7 @@ interface TrackedText {
 
 interface InternalOptions {
     readonly budget: ScanBudget;
+    readonly memo: ScanMemo;
     readonly report?: (reason: ScanLimitation) => void;
     readonly transforms: boolean;
     readonly raw: boolean;
@@ -160,11 +163,11 @@ export class Swearproof {
         string,
         { value: string; ownersByCodeUnit: string[][] }
     >();
+    /** Per searched text: the patterns that matched, with their ranges. */
     private readonly keywordMatchesCache = new Map<
         string,
-        readonly SourceSpan[]
+        ReadonlyMap<KeywordPattern, readonly SourceSpan[]>
     >();
-    private readonly evidenceCache = new Map<string, MappingEvidence[]>();
     private readonly cacheWeights = new Map<object, Map<unknown, number>>();
     private retainedCacheWeight = 0;
 
@@ -355,7 +358,7 @@ export class Swearproof {
         budget: ScanBudget,
         report?: (reason: ScanLimitation) => void,
     ): SwearproofResult | null {
-        const found = this.collect(text, budget, report);
+        const found = this.collect(text, budget, new ScanMemo(), report);
         if (!found) return null;
         const matches = this.applyPolicy(text, found.matches);
         return matches.length ? buildResult(matches) : null;
@@ -365,6 +368,7 @@ export class Swearproof {
     private collect(
         text: string,
         budget: ScanBudget,
+        memo: ScanMemo,
         report?: (reason: ScanLimitation) => void,
     ): SwearproofResult | null {
         validateText(text, MAX_INPUT_CODE_UNITS, 'text');
@@ -372,10 +376,17 @@ export class Swearproof {
             transforms: true,
             raw: true,
             budget,
+            memo,
             report,
         });
         if (!this.structuredRules.length) return legacy;
-        const structured = this.analyzeStructured(text, budget, false, report);
+        const structured = this.analyzeStructured(
+            text,
+            budget,
+            memo,
+            false,
+            report,
+        );
         const matches = this.sortMatches(
             deduplicateMatches([...(legacy?.matches ?? []), ...structured]),
         );
@@ -389,7 +400,6 @@ export class Swearproof {
         const rules = new Map(
             this.structuredRules.map(({ rule }) => [rule.id, rule]),
         );
-        // A changed disposition can make two records identical.
         return deduplicateMatches(
             applyMatchPolicy(text, matches, (match) => {
                 const rule =
@@ -447,6 +457,7 @@ export class Swearproof {
     private analyzeStructured(
         text: string,
         budget: ScanBudget,
+        memo: ScanMemo,
         fragments = false,
         report?: (reason: ScanLimitation) => void,
     ): SwearproofMatch[] {
@@ -462,10 +473,17 @@ export class Swearproof {
                               raw: false,
                               report,
                               budget,
+                              memo,
                           })?.matches ?? []),
-                          ...detector.analyzeOrientation(text, budget, report),
+                          ...detector.analyzeOrientation(
+                              text,
+                              budget,
+                              memo,
+                              report,
+                          ),
                       ]
-                    : (detector.collect(text, budget, report)?.matches ?? []);
+                    : (detector.collect(text, budget, memo, report)?.matches ??
+                      []);
             } else {
                 const allowed = literalAllowanceEnds(
                     text,
@@ -542,7 +560,6 @@ export class Swearproof {
         this.trackedTextCache.clear();
         this.utsSkeletonCache.clear();
         this.keywordMatchesCache.clear();
-        this.evidenceCache.clear();
         this.cacheWeights.clear();
         this.retainedCacheWeight = 0;
     }
@@ -719,6 +736,7 @@ export class Swearproof {
             );
         }
 
+        const memo = new ScanMemo();
         for (const separator of options.join === 'direct'
             ? ['']
             : options.join === 'space'
@@ -740,11 +758,12 @@ export class Swearproof {
                 raw: false,
                 report,
                 budget,
+                memo,
             });
             const candidateMatches = [
                 ...(result?.matches ?? []),
-                ...this.analyzeOrientation(combined, budget, report),
-                ...this.analyzeStructured(combined, budget, true, report),
+                ...this.analyzeOrientation(combined, budget, memo, report),
+                ...this.analyzeStructured(combined, budget, memo, true, report),
             ];
             const matches = this.sortMatches(
                 this.applyPolicy(
@@ -836,77 +855,45 @@ export class Swearproof {
         return skeleton;
     }
 
-    private getEvidence(
+    /**
+     * Matcher for the block list over one text. A scan without diagnostics
+     * reuses, and then retains, the results for that text as a single entry.
+     */
+    private keywordMatcher(
         text: string,
-        spans: readonly SourceSpan[],
-        configuredWord: string,
-    ): MappingEvidence[] {
-        const key = `${text.length}:${configuredWord}\0${text}\0${spans.map((span) => `${span.start}:${span.end}`).join(',')}`;
-        if (this.cacheEnabled) {
-            const cached = this.evidenceCache.get(key);
-            if (cached) {
-                return cached.map((item) => ({
-                    ...item,
-                    sourceSpan: item.sourceSpan
-                        ? { ...item.sourceSpan }
-                        : undefined,
-                }));
-            }
-        }
-        const evidence = evidenceForSpans(
-            text,
-            spans,
-            configuredWord,
-            this.structuredKeyword,
-        );
-        if (this.cacheEnabled) {
-            this.setBoundedCache(
-                this.evidenceCache,
-                key,
-                evidence,
-                Math.min(128, this.cacheMaximumEntries),
-            );
-        }
-        return evidence;
-    }
-
-    private getKeywordMatches(
-        text: string,
-        pattern: KeywordPattern,
         budget: ScanBudget,
+        memo: ScanMemo,
         report?: (reason: ScanLimitation) => void,
-    ): readonly SourceSpan[] {
-        if (report) {
-            const matches = findKeywordMatches(
-                text,
-                pattern,
-                this.detection,
-                report,
-            );
-            budget.candidate(matches.length);
-            return matches;
-        }
-        const key = `${text.length}\0${text}\0${pattern.prefixWildcard ? 1 : 0}${pattern.suffixWildcard ? 1 : 0}\0${pattern.units
-            .map((unit) => `${unit.character}:${unit.minimum}`)
-            .join(',')}`;
-        if (this.cacheEnabled) {
-            const cached = this.keywordMatchesCache.get(key);
-            if (cached) {
-                budget.candidate(cached.length);
-                return cached.map((span) => ({ ...span }));
-            }
-        }
-        const matches = findKeywordMatches(text, pattern, this.detection);
-        budget.candidate(matches.length);
-        if (this.cacheEnabled) {
-            this.setBoundedCache(
-                this.keywordMatchesCache,
-                key,
-                matches,
-                Math.min(128, this.cacheMaximumEntries),
-            );
-        }
-        return matches;
+    ) {
+        const retain = this.cacheEnabled && !report;
+        const known = retain ? this.keywordMatchesCache.get(text) : undefined;
+        const found = new Map<KeywordPattern, readonly SourceSpan[]>();
+        return {
+            find: (pattern: KeywordPattern): readonly SourceSpan[] => {
+                const matches = known
+                    ? (known.get(pattern) ?? [])
+                    : findKeywordMatches(
+                          text,
+                          pattern,
+                          this.detection,
+                          memo,
+                          report,
+                      );
+                if (matches.length) found.set(pattern, matches);
+                budget.candidate(matches.length);
+                return matches;
+            },
+            /** Call only after every pattern has been searched. */
+            store: () => {
+                if (retain && !known)
+                    this.setBoundedCache(
+                        this.keywordMatchesCache,
+                        text,
+                        found,
+                        Math.min(128, this.cacheMaximumEntries),
+                    );
+            },
+        };
     }
 
     private analyzeInternal(
@@ -949,12 +936,20 @@ export class Swearproof {
             }
         }
 
-        const tracked = this.getTrackedText(text);
+        const { memo } = options;
+        const tracked = memo.get('tracked', text, () =>
+            this.getTrackedText(text),
+        );
         const contextual =
             this.detection.confusables &&
             options.contextual !== false &&
             tracked.value.length <= MAX_INPUT_CODE_UNITS
-                ? contextualMatches(tracked.value, this.detection.leetspeak)
+                ? memo.get('contextual', tracked.value, () =>
+                      contextualMatches(
+                          tracked.value,
+                          this.detection.leetspeak,
+                      ),
+                  )
                 : new Map<string, ContextualMatch[]>();
         const contextualAllowed: ContextualMatch[] = [];
         for (const pattern of this.allowedWords) {
@@ -969,6 +964,7 @@ export class Swearproof {
                 this.allowedWords,
                 this.detection,
                 options.budget,
+                memo,
                 options.report,
             ),
             ...contextualAllowed,
@@ -979,6 +975,12 @@ export class Swearproof {
                 return spans.length === 1 ? spans : [];
             }),
         );
+        const keywords = this.keywordMatcher(
+            tracked.value,
+            options.budget,
+            memo,
+            options.report,
+        );
         for (const word of this.words) {
             if (word.raw) {
                 continue;
@@ -987,12 +989,7 @@ export class Swearproof {
                 if (pattern instanceof RegExp) {
                     continue;
                 }
-                const native = this.getKeywordMatches(
-                    tracked.value,
-                    pattern,
-                    options.budget,
-                    options.report,
-                );
+                const native = keywords.find(pattern);
                 const contextualCandidates = pattern.contextualBody
                     ? (contextual.get(pattern.contextualBody) ?? [])
                     : [];
@@ -1014,10 +1011,11 @@ export class Swearproof {
                         continue;
                     }
                     const sourceSpans = spansForRange(tracked, start, end);
-                    const evidence = this.getEvidence(
+                    const evidence = evidenceForSpans(
                         text,
                         sourceSpans,
                         word.word,
+                        this.structuredKeyword,
                     );
                     const contextualEvidence =
                         match.alias !== undefined &&
@@ -1076,24 +1074,38 @@ export class Swearproof {
             }
         }
 
+        keywords.store();
+
         if (this.detection.confusables && hasNonAscii(tracked.value)) {
-            const owners = tracked.sourceIdsByCodeUnit.map(
-                (owner) => owner || '',
-            );
-            const skeleton = this.getUts39Skeleton(tracked.value, owners);
-            const spansById = new Map<string, readonly SourceSpan[]>();
-            for (let i = 0; i < owners.length; i++) {
-                if (!spansById.has(owners[i]))
-                    spansById.set(owners[i], tracked.sourceSpansByCodeUnit[i]);
-            }
+            const { skeleton, spansById } = memo.get('skeleton', text, () => {
+                const owners = tracked.sourceIdsByCodeUnit.map(
+                    (owner) => owner || '',
+                );
+                const spans = new Map<string, readonly SourceSpan[]>();
+                for (let i = 0; i < owners.length; i++) {
+                    if (!spans.has(owners[i]))
+                        spans.set(owners[i], tracked.sourceSpansByCodeUnit[i]);
+                }
+                return {
+                    skeleton: this.getUts39Skeleton(tracked.value, owners),
+                    spansById: spans,
+                };
+            });
             const skeletonAllowed = coverageIndex(
                 findKeywordRanges(
                     skeleton.value,
                     this.allowedWords,
                     this.detection,
                     options.budget,
+                    memo,
                     options.report,
                 ),
+            );
+            const skeletonKeywords = this.keywordMatcher(
+                skeleton.value,
+                options.budget,
+                memo,
+                options.report,
             );
             for (const word of this.words) {
                 if (word.raw) {
@@ -1103,12 +1115,7 @@ export class Swearproof {
                     if (pattern instanceof RegExp) {
                         continue;
                     }
-                    for (const match of this.getKeywordMatches(
-                        skeleton.value,
-                        pattern,
-                        options.budget,
-                        options.report,
-                    )) {
+                    for (const match of skeletonKeywords.find(pattern)) {
                         const start = match.start;
                         const end = match.end;
                         if (rangeCovered(skeletonAllowed, start, end)) {
@@ -1136,10 +1143,11 @@ export class Swearproof {
                             )
                         )
                             continue;
-                        const evidence = this.getEvidence(
+                        const evidence = evidenceForSpans(
                             text,
                             sourceSpans,
                             word.word,
+                            this.structuredKeyword,
                         );
                         if (
                             evidence.length === 0 ||
@@ -1172,6 +1180,7 @@ export class Swearproof {
                     }
                 }
             }
+            skeletonKeywords.store();
         }
 
         if (this.structuredBoundary) {
@@ -1194,6 +1203,7 @@ export class Swearproof {
                     ...this.analyzeObservedVisual(
                         text,
                         options.budget,
+                        memo,
                         options.report,
                     ),
                 );
@@ -1201,11 +1211,18 @@ export class Swearproof {
                 ...this.analyzeOrientation(
                     text,
                     options.budget,
+                    memo,
                     options.report,
                 ),
             );
             const bidi = this.detection.bidirectional
-                ? createBidirectionalRepresentation(text, options.report)
+                ? memo.get(
+                      'bidi',
+                      text,
+                      (report) =>
+                          createBidirectionalRepresentation(text, report),
+                      options.report,
+                  )
                 : undefined;
             if (bidi?.transformed) {
                 const detections = this.analyzeInternal(
@@ -1216,6 +1233,7 @@ export class Swearproof {
                         raw: false,
                         report: options.report,
                         budget: options.budget,
+                        memo,
                     },
                 );
                 for (const detection of detections?.matches ?? []) {
@@ -1251,13 +1269,19 @@ export class Swearproof {
                 }
             }
             if (this.steganographyEnabled) {
-                for (const decoded of decodeGlyphCrypt(text, options.report)) {
+                for (const decoded of memo.get(
+                    'glyphcrypt',
+                    text,
+                    (report) => decodeGlyphCrypt(text, report),
+                    options.report,
+                )) {
                     const detection = this.analyzeInternal(decoded.text, {
                         transforms: false,
                         contextual: false,
                         raw: false,
                         report: options.report,
                         budget: options.budget,
+                        memo,
                     });
                     for (const nested of detection?.matches ?? []) {
                         const disposition: DetectionDisposition =
@@ -1319,9 +1343,12 @@ export class Swearproof {
     private analyzeObservedVisual(
         text: string,
         budget: ScanBudget,
+        memo: ScanMemo,
         report?: (reason: ScanLimitation) => void,
     ): SwearproofMatch[] {
-        const transformed = createObservedVisualRepresentation(text);
+        const transformed = memo.get('observed', text, () =>
+            createObservedVisualRepresentation(text),
+        );
         if (!transformed) {
             return [];
         }
@@ -1331,6 +1358,7 @@ export class Swearproof {
             raw: false,
             report,
             budget,
+            memo,
         });
         const matches: SwearproofMatch[] = [];
         for (const detection of nested?.matches ?? []) {
@@ -1376,12 +1404,15 @@ export class Swearproof {
     private analyzeOrientation(
         text: string,
         budget: ScanBudget,
+        memo: ScanMemo,
         report?: (reason: ScanLimitation) => void,
     ): SwearproofMatch[] {
         if (!this.detection.orientation) return [];
         const matches: SwearproofMatch[] = [];
-        for (const representation of createOrientationRepresentations(
+        for (const representation of memo.get(
+            'orientation',
             text,
+            (collect) => createOrientationRepresentations(text, collect),
             report,
         )) {
             const nested = this.analyzeInternal(
@@ -1392,6 +1423,7 @@ export class Swearproof {
                     raw: false,
                     report,
                     budget,
+                    memo,
                 },
             );
             for (const detection of nested?.matches ?? []) {
@@ -2082,14 +2114,12 @@ function evidenceForSpans(
 ): MappingEvidence[] {
     const targetCharacters = new Set([...normalizeText(spec.body)]);
     const evidence: MappingEvidence[] = [];
-    // Source spans are merged and code-point aligned by the tracking layer.
     for (const span of spans) {
         let offset = span.start;
         for (const source of input.slice(span.start, span.end)) {
             const start = offset;
             const end = start + source.length;
             offset = end;
-            // All evidence sources below require non-ASCII code points.
             if (source.codePointAt(0)! <= 0x7f) continue;
             const enclosed = enclosedLetter(source);
             if (enclosed !== undefined && targetCharacters.has(enclosed)) {
@@ -2223,19 +2253,20 @@ function createMatch(
     additionalEvidence: readonly DetectionEvidence[] = [],
 ): SwearproofMatch {
     budget.match(sourceSpans, mappingEvidence, additionalEvidence);
+    const spans = sourceSpans.map((span) => ({ ...span }));
     const evidence: DetectionEvidence[] = [
         {
             methodId,
             confidence,
             disposition,
-            sourceSpans,
+            sourceSpans: spans,
             details,
         },
         ...mappingEvidence.map((item) => ({
             methodId,
             confidence: item.confidence,
             disposition,
-            sourceSpans: item.sourceSpan ? [item.sourceSpan] : sourceSpans,
+            sourceSpans: item.sourceSpan ? [{ ...item.sourceSpan }] : spans,
             details: {
                 mappingKind: item.kind,
                 source: item.source,
@@ -2255,7 +2286,7 @@ function createMatch(
         methodIds: [methodId],
         confidence,
         disposition,
-        sourceSpans,
+        sourceSpans: spans,
         evidence,
         ...(decodedContent === undefined ? {} : { decodedContent }),
     };
@@ -2353,11 +2384,18 @@ function findKeywordRanges(
     patterns: readonly KeywordPattern[],
     policy: DetectionPolicy,
     budget: ScanBudget,
+    memo: ScanMemo,
     report?: (reason: ScanLimitation) => void,
 ): SourceSpan[] {
     const ranges: SourceSpan[] = [];
     for (const pattern of patterns) {
-        for (const match of findKeywordMatches(text, pattern, policy, report)) {
+        for (const match of findKeywordMatches(
+            text,
+            pattern,
+            policy,
+            memo,
+            report,
+        )) {
             budget.candidate(1);
             ranges.push({ start: match.start, end: match.end });
         }
@@ -2365,38 +2403,35 @@ function findKeywordRanges(
     return ranges;
 }
 
+function startRules(policy: DetectionPolicy): StartRules {
+    return {
+        hasAliases: (character) =>
+            characterAliases.has(character.toLowerCase()),
+        matches: (text, position, character) =>
+            characterMatches(text, position, character, policy),
+        isWordCharacter,
+    };
+}
+
 function findKeywordMatches(
     text: string,
     pattern: KeywordPattern,
     policy: DetectionPolicy,
+    memo: ScanMemo,
     report?: (reason: ScanLimitation) => void,
 ): SourceSpan[] {
     const matches: SourceSpan[] = [];
-    const seen = new Set<string>();
     if (!pattern.units.length) return matches;
     if (text.length > MAX_INPUT_CODE_UNITS) {
         report?.('normalized-keyword-length-limit');
         return matches;
     }
-    for (let start = 0; start < text.length;) {
-        const unit = pattern.units[0];
-        if (
-            unit &&
-            characterMatches(text, start, unit.character, policy) &&
-            (pattern.prefixWildcard ||
-                start === 0 ||
-                !isWordCharacter(text, start - 1))
-        ) {
-            const end = matchKeywordAt(text, pattern, start, policy, report);
-            if (end >= 0) {
-                const key = `${start}:${end}`;
-                if (!seen.has(key)) {
-                    seen.add(key);
-                    matches.push({ start, end });
-                }
-            }
-        }
-        start += codePointLengthAt(text, start);
+    const starts = memo
+        .get('starts', text, () => new StartIndex(text, startRules(policy)))
+        .starts(pattern.units[0].character);
+    for (const start of pattern.prefixWildcard ? starts.all : starts.bounded) {
+        const end = matchKeywordAt(text, pattern, start, policy, report);
+        if (end >= 0) matches.push({ start, end });
     }
     return matches;
 }
@@ -2408,13 +2443,7 @@ function matchKeywordAt(
     policy: DetectionPolicy,
     report?: (reason: ScanLimitation) => void,
 ): number {
-    // Keep a valid greedy result. When a repeat could belong to the next
-    // unit, try reserving its literal first (milk), then its aliases (l!st).
-    // At most three forward scans per start, with no branching per split.
     let ambiguous = false;
-    // If greedy terminal repetitions cross a separator and consume the
-    // beginning of the next word, the final word-boundary check can fail.
-    // Keep the furthest valid completed boundary as a bounded fallback.
     let fallbackBoundary = -1;
     scan: for (const priority of ['repeat', 'literal', 'alias']) {
         if (priority !== 'repeat' && !ambiguous) break;
@@ -2457,8 +2486,6 @@ function matchKeywordAt(
                 ) {
                     terminalSeparatorBoundary = next;
                 }
-                // Include separators before the repeat. A symbol such as
-                // "!" can be a required literal or an alias for a letter.
                 if (following !== undefined) {
                     const split = skipSeparators(
                         text,
@@ -2497,9 +2524,6 @@ function matchKeywordAt(
             next === text.length ||
             !isWordCharacter(text, next)
         ) {
-            // A suffix wildcard may accept a partial word, but do not
-            // consume a new word's prefix just because its first letter
-            // repeats the term's final letter across a separator.
             if (
                 pattern.suffixWildcard &&
                 terminalSeparatorBoundary >= 0 &&
@@ -2522,14 +2546,10 @@ function characterMatches(
     if (position < 0 || position >= text.length) {
         return false;
     }
+    const codePoint = text.codePointAt(position)!;
+    if (codePoint === character.codePointAt(0)) return true;
     const aliases = characterAliases.get(character.toLowerCase());
-    if (!aliases) {
-        return text.codePointAt(position) === character.codePointAt(0);
-    }
-    const codePoint = text.codePointAt(position);
-    if (codePoint === undefined) {
-        return false;
-    }
+    if (!aliases) return false;
     const actual = String.fromCodePoint(codePoint);
     const value = actual.toLowerCase();
     if (value === character.toLowerCase()) return true;
@@ -2589,6 +2609,8 @@ function skipSeparators(
         if (characterMatches(text, end, nextCharacter, policy)) {
             break;
         }
+        const code = text.charCodeAt(end);
+        if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) break;
         const character = String.fromCodePoint(text.codePointAt(end) ?? 0);
         if (!/[\p{P}\p{S}\p{Z}\s]/u.test(character)) {
             break;
@@ -2682,8 +2704,6 @@ function matchesBoundary(
             : undefined;
     let previous = previousAt(start);
     let next = nextAt(end);
-    // Keyword normalization discards these code points. Treat them consistently
-    // at the edges, without changing the original source spans.
     const ignored = (c: string) =>
         /^[\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}]$/u.test(c);
     while (keyword && previous !== undefined && ignored(previous)) {
@@ -2738,7 +2758,9 @@ function estimateCacheValueWeight(key: unknown, value: unknown): number {
     let bodyText = '';
     if (typeof value === 'object' && value !== null) {
         try {
-            bodyText = JSON.stringify(value);
+            bodyText = JSON.stringify(
+                value instanceof Map ? [...value.values()] : value,
+            );
         } catch {
             bodyText = '';
         }
