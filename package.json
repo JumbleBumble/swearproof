@@ -1,6 +1,6 @@
 {
     "name": "swearproof",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "private": false,
     "description": "Unicode-aware text detection, obfuscation-resistant keyword matching, and censoring for configurable moderation policies.",
     "license": "MIT",

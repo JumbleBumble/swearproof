@@ -36,6 +36,47 @@ export interface TextFragment {
     readonly text: string;
 }
 
+/** What to do with a match written only in digits and symbols, such as 455. */
+export type NumericMatchPolicy = 'ignore' | 'review' | 'enforce';
+
+export type EvasionSignalId =
+    | 'mixedScript'
+    | 'invisibleCharacters'
+    | 'bidiControls'
+    | 'joinersOrSoftHyphen'
+    | 'styledLetters'
+    | 'fullwidthLetters'
+    | 'mixedStyles'
+    | 'stackedMarks'
+    | 'rotatedLetters'
+    | 'spacedLetters'
+    | 'symbolInWord'
+    | 'extraRepeats'
+    | 'multipleLookalikes'
+    | 'foreignToContext'
+    | 'matchesContext'
+    | 'acrossWords';
+
+export interface EvasionSignal {
+    readonly id: EvasionSignalId;
+    readonly weight: number;
+}
+
+/** Why an uncertain lookalike match was or was not escalated. No input text. */
+export interface EvasionAssessment {
+    readonly score: number;
+    readonly signals: readonly EvasionSignal[];
+}
+
+export interface EvasionOptions {
+    /** Defaults to true. */
+    readonly enabled?: boolean;
+    /** Integer 1–100; defaults to 3. */
+    readonly threshold?: number;
+    /** Integers -10–10 overriding single signals; 0 disables a signal. */
+    readonly weights?: Partial<Record<EvasionSignalId, number>>;
+}
+
 /** One reported occurrence of a configured term/rule. */
 export interface SwearproofMatch {
     /** Configured term, not necessarily the original input substring. */
@@ -48,6 +89,8 @@ export interface SwearproofMatch {
     readonly disposition: DetectionDisposition;
     readonly sourceSpans: readonly SourceSpan[];
     readonly evidence: readonly DetectionEvidence[];
+    /** Present when evasion scoring examined this match. */
+    readonly evasion?: EvasionAssessment;
     /** Decoded payload, when available; may contain sensitive text. */
     readonly decodedContent?: string;
     readonly fragmentIds?: readonly string[];
@@ -89,6 +132,12 @@ export interface SwearproofRule {
     readonly action?: 'enforce' | 'review';
     /** Additional exceptions scoped to this rule, using its matching mode. */
     readonly allowedWords?: readonly string[];
+    /** Keyword rules only; overrides the detector's numericMatches. */
+    readonly numericMatches?: NumericMatchPolicy;
+    /** Keyword rules only; overrides the evasion threshold. */
+    readonly threshold?: number;
+    /** Keyword rules only; any uncertain lookalike match is actionable. */
+    readonly strict?: boolean;
 }
 
 /** Optional keyword-detection techniques; all default to true. Baseline Unicode normalization remains active. */
@@ -115,6 +164,7 @@ export interface SwearproofSummaryMatch {
     readonly methodIds: readonly DetectionMethodId[];
     readonly confidence: ConfidenceLevel;
     readonly disposition: DetectionDisposition;
+    readonly evasion?: EvasionAssessment;
     readonly sourceSpans: readonly SourceSpan[];
     readonly fragmentIds?: readonly string[];
     readonly fragmentSpans?: SwearproofMatch['fragmentSpans'];
@@ -144,6 +194,10 @@ export interface ScanBudgetOptions {
 }
 /** Constructor options. Empty configuration reports no matches. */
 export interface SwearproofOptions {
+    /** Defaults to review. */
+    readonly numericMatches?: NumericMatchPolicy;
+    /** Escalation of uncertain lookalike matches. Enabled by default. */
+    readonly evasion?: EvasionOptions;
     readonly budget?: ScanBudgetOptions;
     readonly detection?: DetectionOptions;
     /** When false, never retain input-derived entries in instance caches. */

@@ -33,17 +33,18 @@ A result is null when there are no reported findings. A non-null result contains
 
 A `SwearproofMatch` includes:
 
-| Field                        | Meaning                                                                            |
-| ---------------------------- | ---------------------------------------------------------------------------------- |
-| word                         | Configured word or rule term (including legacy wildcard syntax)                    |
-| ruleId?, category?           | Caller-supplied structured rule identifiers and categories                         |
-| methodIds                    | Deduplicated contributing method identifiers                                       |
-| confidence                   | high, ambiguous, or low                                                            |
-| disposition                  | actionable or informational policy result                                          |
-| sourceSpans                  | Original UTF-16 start-inclusive/end-exclusive spans (fragment-local for fragments) |
-| evidence                     | Method-specific records, confidence, disposition, optional spans and details       |
-| decodedContent?              | Decoded payload when relevant                                                      |
-| fragmentIds?, fragmentSpans? | Contributing fragment IDs and per-fragment spans                                   |
+| Field                        | Meaning                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| word                         | Configured word or rule term (including legacy wildcard syntax)                                         |
+| ruleId?, category?           | Caller-supplied structured rule identifiers and categories                                              |
+| methodIds                    | Deduplicated contributing method identifiers                                                            |
+| confidence                   | high, ambiguous, or low                                                                                 |
+| disposition                  | actionable or informational policy result                                                               |
+| sourceSpans                  | Original UTF-16 start-inclusive/end-exclusive spans (fragment-local for fragments)                      |
+| evidence                     | Method-specific records, confidence, disposition, optional spans and details                            |
+| decodedContent?              | Decoded payload when relevant                                                                           |
+| evasion?                     | Score and signals for a lookalike match examined by [evasion scoring](configuration.md#evasion-scoring) |
+| fragmentIds?, fragmentSpans? | Contributing fragment IDs and per-fragment spans                                                        |
 
 Confidence expresses a heuristic evidence classification, **not a probability** or an enforcement decision. High indicates a stronger match interpretation; ambiguous and low indicate uncertainty. Review-only structured rules and some visual or encoded paths can remain informational regardless of confidence. Read the disposition rather than enforcing on confidence alone.
 
@@ -111,7 +112,7 @@ On resource-budget exhaustion the detailed method returns `aborted: true`, `comp
 
 ## Privacy and summaries
 
-Summary methods return only disposition, confidence, method IDs, source spans and caller-supplied rule/category/fragment metadata (plus separator for fragments). They omit configured words, glyph evidence, decoded payloads and fragment text. Use non-sensitive identifiers. Regular detailed analysis may include sensitive content; data minimization of a returned summary is separate from internal cache retention.
+Summary methods return only disposition, confidence, method IDs, source spans, evasion signals and caller-supplied rule/category/fragment metadata (plus separator for fragments). They omit configured words, glyph evidence, decoded payloads and fragment text. Use non-sensitive identifiers. Regular detailed analysis may include sensitive content; data minimization of a returned summary is separate from internal cache retention.
 
 ## Errors and validation
 
@@ -137,8 +138,8 @@ Summary methods return only disposition, confidence, method IDs, source spans an
 
 All types are available as named type imports from the package root.
 
-- Configuration: `SwearproofOptions`, `SwearproofRule`, `RuleBoundary`, `DetectionOptions`, `ScanBudgetOptions`, `ConfigurationIssue`.
-- Results: `SwearproofResult`, `SwearproofMatch`, `DetectionEvidence`, `DetectionMethodId`, `DetectionDisposition`, `ConfidenceLevel`, `SourceSpan`.
+- Configuration: `SwearproofOptions`, `SwearproofRule`, `RuleBoundary`, `DetectionOptions`, `ScanBudgetOptions`, `ConfigurationIssue`, `NumericMatchPolicy`, `EvasionOptions`.
+- Results: `SwearproofResult`, `SwearproofMatch`, `DetectionEvidence`, `DetectionMethodId`, `DetectionDisposition`, `ConfidenceLevel`, `SourceSpan`, `EvasionSignalId`, `EvasionSignal`, `EvasionAssessment`.
 - Fragments and summaries: `TextFragment`, `FragmentOptions`, `SwearproofFragmentResult`, `SwearproofSummaryMatch`, `SwearproofSummary`, `SwearproofFragmentSummary`.
 - Diagnostics: `DetailedScanResult`, `DetailedFragmentScanResult`, `ScanLimitation`, `SwearproofErrorCode`.
 - Edits: `MatchRange`, `RangeOptions`, `CensorOptions`.

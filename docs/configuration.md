@@ -14,32 +14,37 @@ Constructors validate the configuration and compile the rules. Empty configurati
 
 ## Top-level options
 
-| Option               | Type                      | Default                     | Meaning                                                                            |
-| -------------------- | ------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
-| `blockedWords`       | readonly string[]         | []                          | Unicode-aware keywords with edge wildcard syntax                                   |
-| `rawBlockedPatterns` | readonly string[]         | []                          | Case-insensitive literal substrings of the original input, not regular expressions |
-| `allowedWords`       | readonly string[]         | []                          | Exceptions covering keyword matches                                                |
-| `rules`              | readonly SwearproofRule[] | []                          | Independently identified keyword or literal rules                                  |
-| `detection`          | DetectionOptions          | All enabled                 | Keyword technique switches                                                         |
-| `steganography`      | object                    | Disabled, action log        | Optional style-bit payload scanning                                                |
-| `cache`              | object                    | Enabled, maximumEntries 128 | Instance retention controls                                                        |
-| `privacy`            | object                    | retainInput true            | Override input-derived cache retention                                             |
-| `budget`             | ScanBudgetOptions         | Exported maxima             | Bound cumulative scan work                                                         |
+| Option               | Type                          | Default                     | Meaning                                                                            |
+| -------------------- | ----------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
+| `blockedWords`       | readonly string[]             | []                          | Unicode-aware keywords with edge wildcard syntax                                   |
+| `rawBlockedPatterns` | readonly string[]             | []                          | Case-insensitive literal substrings of the original input, not regular expressions |
+| `allowedWords`       | readonly string[]             | []                          | Exceptions covering keyword matches                                                |
+| `rules`              | readonly SwearproofRule[]     | []                          | Independently identified keyword or literal rules                                  |
+| `numericMatches`     | 'ignore', 'review', 'enforce' | 'review'                    | Handling of [numeric-only matches](#numeric-matches)                               |
+| `evasion`            | EvasionOptions                | Enabled, threshold 3        | [Evasion scoring](#evasion-scoring)                                                |
+| `detection`          | DetectionOptions              | All enabled                 | Keyword technique switches                                                         |
+| `steganography`      | object                        | Disabled, action log        | Optional style-bit payload scanning                                                |
+| `cache`              | object                        | Enabled, maximumEntries 128 | Instance retention controls                                                        |
+| `privacy`            | object                        | retainInput true            | Override input-derived cache retention                                             |
+| `budget`             | ScanBudgetOptions             | Exported maxima             | Bound cumulative scan work                                                         |
 
 Legacy keyword patterns accept `cat` for a word, `cat*` for a prefix, `*cat` for a suffix and `*cat*` for a substring. Allowlists use the same edge syntax and suppress a covered keyword match; separate partially overlapping exceptions do not combine to cover a larger match. Raw patterns are literal substrings before normalization, ignore keyword allowlists and are not regular expressions.
 
 ## Structured rules
 
-| Property        | Type                                                            | Default  |
-| --------------- | --------------------------------------------------------------- | -------- |
-| `id`            | Unique nonempty string (max 256 code units)                     | Required |
-| `term`          | Nonempty string (max 256 code units)                            | Required |
-| `mode`          | `'keyword' \| 'literal'`                                        | Required |
-| `boundary`      | `'whole-input' \| 'word' \| 'prefix' \| 'suffix' \| 'contains'` | word     |
-| `caseSensitive` | boolean (literal only)                                          | false    |
-| `category`      | string (max 256 code units)                                     | Omitted  |
-| `action`        | `'enforce' \| 'review'`                                         | enforce  |
-| `allowedWords`  | readonly string[]                                               | []       |
+| Property         | Type                                                            | Default  |
+| ---------------- | --------------------------------------------------------------- | -------- |
+| `id`             | Unique nonempty string (max 256 code units)                     | Required |
+| `term`           | Nonempty string (max 256 code units)                            | Required |
+| `mode`           | `'keyword' \| 'literal'`                                        | Required |
+| `boundary`       | `'whole-input' \| 'word' \| 'prefix' \| 'suffix' \| 'contains'` | word     |
+| `caseSensitive`  | boolean (literal only)                                          | false    |
+| `category`       | string (max 256 code units)                                     | Omitted  |
+| `action`         | `'enforce' \| 'review'`                                         | enforce  |
+| `allowedWords`   | readonly string[]                                               | []       |
+| `numericMatches` | `'ignore' \| 'review' \| 'enforce'` (keyword only)              | Global   |
+| `threshold`      | integer 1–100 (keyword only)                                    | Global   |
+| `strict`         | boolean (keyword only)                                          | false    |
 
 Keyword rules use the same obfuscation-resistant techniques as legacy keywords. Literal rules compare original input without transformations. Asterisks in a structured term are ordinary characters. The boundary options are:
 
@@ -56,6 +61,46 @@ The explicit boundary check treats Unicode letters, numbers, combining marks and
 Review rules report informational findings even when the underlying detection is actionable. Enforce rules preserve underlying confidence and disposition. Multiple rules can report the same range independently. Keyword rules inherit global keyword allowlists and their wildcard syntax; literal rules use only their own literal exceptions (with the same case setting as the term).
 
 Use legacy lists for large dictionaries. Structured keyword scans run separately to preserve rule-specific exceptions.
+
+## Numeric matches
+
+A leetspeak match written only in digits, punctuation and symbols, such as `455` for `ass`, is numeric-only. `review` (default) reports it as informational, `ignore` drops it and `enforce` keeps it. Terms without letters and raw patterns are unaffected.
+
+## Evasion scoring
+
+Informational lookalike matches are scored using the words they touch. A score at or above the threshold makes the match actionable. Scoring never creates a match, lowers an actionable one, or overrides an allowlist or a review rule. Orientation-only, bidi, encoded and observed-visual findings are not scored.
+
+```ts
+import { Swearproof } from 'swearproof';
+
+const detector = new Swearproof({
+    blockedWords: ['example'],
+    evasion: { threshold: 3, weights: { fullwidthLetters: 0 } },
+});
+```
+
+| Signal                | Default | Evidence                                                      |
+| --------------------- | ------- | ------------------------------------------------------------- |
+| `mixedScript`         | 3       | Latin mixed with another lookalike script in one word         |
+| `invisibleCharacters` | 3       | Zero-width space, word joiner or tag characters inside a word |
+| `bidiControls`        | 3       | Direction overrides                                           |
+| `joinersOrSoftHyphen` | 1       | Zero-width joiner, non-joiner or soft hyphen                  |
+| `styledLetters`       | 2       | Mathematical, enclosed or similar letters                     |
+| `fullwidthLetters`    | 1       | Fullwidth forms                                               |
+| `mixedStyles`         | 2       | Plain and styled letters in one word                          |
+| `stackedMarks`        | 2       | Three or more piled combining marks                           |
+| `rotatedLetters`      | 2       | Turned characters                                             |
+| `spacedLetters`       | 2       | Single letters split apart                                    |
+| `symbolInWord`        | 1       | Digit or symbol among letters                                 |
+| `extraRepeats`        | 1       | Letters repeated three or more times                          |
+| `multipleLookalikes`  | 1 each  | Lookalikes after the first, at most 2                         |
+| `foreignToContext`    | 2       | Non-Latin match among words in another script                 |
+| `matchesContext`      | -2      | Non-Latin match among words in its own script                 |
+| `acrossWords`         | -2      | Match stitched from parts of words                            |
+
+`weights` overrides only the listed signals (integers -10 to 10; 0 disables). `evasion.enabled: false` turns scoring off; `strict: true` rules still escalate any lookalike match. Scored matches report `evasion.score` and `evasion.signals`, which contain no input text.
+
+Weights are heuristics. Test them against your own traffic. To restore 0.1.0 decisions, set `numericMatches: 'enforce'` and `evasion: { enabled: false }`, and omit `strict`.
 
 ## Detection techniques
 

@@ -24,6 +24,11 @@ import type {
     SwearproofResult,
     TextFragment,
 } from './types.js';
+import { applyMatchPolicy, type MatchPolicy } from './policy/apply.js';
+import {
+    DEFAULT_EVASION_THRESHOLD,
+    DEFAULT_EVASION_WEIGHTS,
+} from './policy/signals.js';
 import { ScanBudget, ScanBudgetExceeded } from './scan-budget.js';
 import { SwearproofTypeError, SwearproofRangeError } from './errors.js';
 import { getMatchRanges, censorResult } from './ranges.js';
@@ -163,6 +168,8 @@ export class Swearproof {
     private readonly cacheWeights = new Map<object, Map<unknown, number>>();
     private retainedCacheWeight = 0;
 
+    private readonly matchPolicy: MatchPolicy;
+
     /** Compile a validated policy. Throws typed errors for invalid configuration. */
     public constructor(options: SwearproofOptions = {}) {
         const [issue] = Swearproof.validateOptions(options);
@@ -178,6 +185,17 @@ export class Swearproof {
             );
         }
         this.budgetOptions = { ...options.budget };
+        this.matchPolicy = {
+            numericMatches: options.numericMatches ?? 'review',
+            scoring: options.evasion?.enabled !== false,
+            threshold: options.evasion?.threshold ?? DEFAULT_EVASION_THRESHOLD,
+            strict: false,
+            review: false,
+            weights: {
+                ...DEFAULT_EVASION_WEIGHTS,
+                ...options.evasion?.weights,
+            },
+        };
         this.detection = { ...defaultDetection };
         for (const key of Object.keys(
             defaultDetection,
@@ -337,6 +355,18 @@ export class Swearproof {
         budget: ScanBudget,
         report?: (reason: ScanLimitation) => void,
     ): SwearproofResult | null {
+        const found = this.collect(text, budget, report);
+        if (!found) return null;
+        const matches = this.applyPolicy(text, found.matches);
+        return matches.length ? buildResult(matches) : null;
+    }
+
+    /** Matching only, before numeric handling and evasion scoring. */
+    private collect(
+        text: string,
+        budget: ScanBudget,
+        report?: (reason: ScanLimitation) => void,
+    ): SwearproofResult | null {
         validateText(text, MAX_INPUT_CODE_UNITS, 'text');
         const legacy = this.analyzeInternal(text, {
             transforms: true,
@@ -350,6 +380,33 @@ export class Swearproof {
             deduplicateMatches([...(legacy?.matches ?? []), ...structured]),
         );
         return matches.length ? buildResult(matches) : null;
+    }
+
+    private applyPolicy(
+        text: string,
+        matches: readonly SwearproofMatch[],
+    ): SwearproofMatch[] {
+        const rules = new Map(
+            this.structuredRules.map(({ rule }) => [rule.id, rule]),
+        );
+        // A changed disposition can make two records identical.
+        return deduplicateMatches(
+            applyMatchPolicy(text, matches, (match) => {
+                const rule =
+                    match.ruleId === undefined
+                        ? undefined
+                        : rules.get(match.ruleId);
+                if (!rule) return this.matchPolicy;
+                return {
+                    ...this.matchPolicy,
+                    numericMatches:
+                        rule.numericMatches ?? this.matchPolicy.numericMatches,
+                    threshold: rule.threshold ?? this.matchPolicy.threshold,
+                    strict: rule.strict === true,
+                    review: rule.action === 'review',
+                };
+            }),
+        );
     }
 
     /** Return metadata without configured terms, glyph evidence or decoded payloads. */
@@ -408,7 +465,7 @@ export class Swearproof {
                           })?.matches ?? []),
                           ...detector.analyzeOrientation(text, budget, report),
                       ]
-                    : (detector.scan(text, budget, report)?.matches ?? []);
+                    : (detector.collect(text, budget, report)?.matches ?? []);
             } else {
                 const allowed = literalAllowanceEnds(
                     text,
@@ -690,7 +747,10 @@ export class Swearproof {
                 ...this.analyzeStructured(combined, budget, true, report),
             ];
             const matches = this.sortMatches(
-                deduplicateMatches(candidateMatches),
+                this.applyPolicy(
+                    combined,
+                    deduplicateMatches(candidateMatches),
+                ),
             ).flatMap((match) => {
                 const fragmentMatches = mapMatchToFragments(match, ranges);
                 const contributingIds = [
@@ -1437,8 +1497,47 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
         'detection',
         'privacy',
         'budget',
+        'numericMatches',
+        'evasion',
     ]);
     if (!root) return issues;
+    const numeric = (v: unknown, path: string) => {
+        if (
+            v !== undefined &&
+            !['ignore', 'review', 'enforce'].includes(v as string)
+        )
+            add(path, 'range', 'must be ignore, review or enforce');
+    };
+    const integer = (v: unknown, path: string, min: number, max: number) => {
+        if (
+            v !== undefined &&
+            (!Number.isInteger(v) || (v as number) < min || (v as number) > max)
+        )
+            add(path, 'range', `must be an integer from ${min} to ${max}`);
+    };
+    numeric(root.numericMatches, 'numericMatches');
+    if (root.evasion !== undefined) {
+        const evasion = object(root.evasion, 'evasion', [
+            'enabled',
+            'threshold',
+            'weights',
+        ]);
+        if (evasion) {
+            if (
+                evasion.enabled !== undefined &&
+                typeof evasion.enabled !== 'boolean'
+            )
+                add('evasion.enabled', 'type', 'must be boolean');
+            integer(evasion.threshold, 'evasion.threshold', 1, 100);
+            if (evasion.weights !== undefined) {
+                const ids = Object.keys(DEFAULT_EVASION_WEIGHTS);
+                const weights = object(evasion.weights, 'evasion.weights', ids);
+                if (weights)
+                    for (const id of ids)
+                        integer(weights[id], `evasion.weights.${id}`, -10, 10);
+            }
+        }
+    }
     for (const key of ['blockedWords', 'rawBlockedPatterns', 'allowedWords']) {
         const list = root[key];
         if (list === undefined) continue;
@@ -1493,6 +1592,9 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
                     'category',
                     'action',
                     'allowedWords',
+                    'numericMatches',
+                    'threshold',
+                    'strict',
                 ]);
                 if (!rule) continue;
                 if (
@@ -1569,6 +1671,20 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
                     rule.action !== 'enforce'
                 )
                     add(path + '.action', 'type', 'must be review or enforce');
+                for (const key of ['numericMatches', 'threshold', 'strict'])
+                    if (rule[key] !== undefined && rule.mode === 'literal')
+                        add(
+                            `${path}.${key}`,
+                            'type',
+                            'only keyword rules accept this option',
+                        );
+                numeric(rule.numericMatches, path + '.numericMatches');
+                integer(rule.threshold, path + '.threshold', 1, 100);
+                if (
+                    rule.strict !== undefined &&
+                    typeof rule.strict !== 'boolean'
+                )
+                    add(path + '.strict', 'type', 'must be boolean');
                 if (rule.allowedWords !== undefined) {
                     const nested =
                         rule.mode === 'literal'
@@ -2690,6 +2806,16 @@ function summarizeResult(result: SwearproofResult): SwearproofSummary {
             methodIds: [...match.methodIds],
             confidence: match.confidence,
             disposition: match.disposition,
+            ...(match.evasion
+                ? {
+                      evasion: {
+                          score: match.evasion.score,
+                          signals: match.evasion.signals.map((signal) => ({
+                              ...signal,
+                          })),
+                      },
+                  }
+                : {}),
             sourceSpans: match.sourceSpans.map(({ start, end }) => ({
                 start,
                 end,

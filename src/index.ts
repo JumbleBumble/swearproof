@@ -25,6 +25,11 @@ export type {
     SwearproofOptions,
     SwearproofResult,
     TextFragment,
+    NumericMatchPolicy,
+    EvasionSignalId,
+    EvasionSignal,
+    EvasionAssessment,
+    EvasionOptions,
 } from './types.js';
 export { SWEARPROOF_LIMITS } from './limits.js';
 export { getMatchRanges, censorResult } from './ranges.js';

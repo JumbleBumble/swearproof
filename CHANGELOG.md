@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Numeric-only leetspeak matches such as `455` are informational by default (`numericMatches`).
+- Uncertain lookalike matches become actionable when there is evidence of evasion (`evasion`).
+- Keyword rules accept `numericMatches`, `threshold` and `strict`.
+- Scored matches and summaries report evasion signals.
+- To restore 0.1.0 decisions: `numericMatches: 'enforce'` and `evasion: { enabled: false }`.
+
 ## 0.1.0 — Initial release
 
 - Unicode-aware configurable keyword and literal matching, allowlists and wildcard boundaries.
