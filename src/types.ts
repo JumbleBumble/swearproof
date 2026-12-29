@@ -78,6 +78,44 @@ export interface EvasionOptions {
     readonly weights?: Partial<Record<EvasionSignalId, number>>;
 }
 
+export type ContextVerdict = 'directed' | 'unsure' | 'not-directed';
+
+/** The pattern that decided a context verdict. */
+export type ContextCue =
+    | 'second-person'
+    | 'third-person'
+    | 'mention'
+    | 'command'
+    | 'after-address'
+    | 'reported'
+    | 'conditional'
+    | 'negated'
+    | 'question'
+    | 'verb-use'
+    | 'word-mention'
+    | 'thing-description'
+    | 'transformed'
+    | 'custom'
+    | 'no-cue';
+
+/** No input text. */
+export interface ContextAssessment {
+    readonly verdict: ContextVerdict;
+    readonly cue: ContextCue;
+}
+
+/** Only act on a rule's matches when they look aimed at a person. */
+export interface ContextRule {
+    readonly require: 'directed';
+    /** For clearly non-directed matches; defaults to review. */
+    readonly otherwise?: 'review' | 'ignore';
+    /** Phrases containing {term} once, checked before the built-in cues. */
+    readonly cues?: {
+        readonly directed?: readonly string[];
+        readonly notDirected?: readonly string[];
+    };
+}
+
 /** One reported occurrence of a configured term/rule. */
 export interface SwearproofMatch {
     /** Configured term, not necessarily the original input substring. */
@@ -92,6 +130,8 @@ export interface SwearproofMatch {
     readonly evidence: readonly DetectionEvidence[];
     /** Present when evasion scoring examined this match. */
     readonly evasion?: EvasionAssessment;
+    /** Present for rules with a context requirement. */
+    readonly context?: ContextAssessment;
     /** Decoded payload, when available; may contain sensitive text. */
     readonly decodedContent?: string;
     readonly fragmentIds?: readonly string[];
@@ -139,6 +179,9 @@ export interface SwearproofRule {
     readonly threshold?: number;
     /** Keyword rules only; any uncertain lookalike match is actionable. */
     readonly strict?: boolean;
+    /** Keyword rules only; also match the s, es and ed forms of the term. */
+    readonly inflections?: boolean;
+    readonly context?: ContextRule;
 }
 
 /** Optional keyword-detection techniques; all default to true. Baseline Unicode normalization remains active. */
@@ -166,6 +209,7 @@ export interface SwearproofSummaryMatch {
     readonly confidence: ConfidenceLevel;
     readonly disposition: DetectionDisposition;
     readonly evasion?: EvasionAssessment;
+    readonly context?: ContextAssessment;
     readonly sourceSpans: readonly SourceSpan[];
     readonly fragmentIds?: readonly string[];
     readonly fragmentSpans?: SwearproofMatch['fragmentSpans'];
@@ -199,6 +243,8 @@ export interface SwearproofOptions {
     readonly numericMatches?: NumericMatchPolicy;
     /** Review-only matching of *, # and @ used as hidden letters. Disabled by default. */
     readonly masking?: boolean;
+    /** Also match the s, es and ed forms of blockedWords. Disabled by default. */
+    readonly inflections?: boolean;
     /** Escalation of uncertain lookalike matches. Enabled by default. */
     readonly evasion?: EvasionOptions;
     readonly budget?: ScanBudgetOptions;

@@ -34,6 +34,8 @@ Detection is heuristic, so no filter catches everything.
 - **Fewer false positives:** plain numbers such as `455` are not censored by default.
 - **Censoring and highlighting:** grapheme-aware masking and original source ranges.
 - **Custom rules:** keywords, literals, wildcards, allowlists, categories and review-only actions.
+- **Word endings:** optional `s`, `es` and `ed` matching for imported word lists.
+- **Directed context:** optionally act on a rule's term only when it's likely directed at someone, and review unclear uses.
 - **Split message detection:** find terms spread across ordered text fragments.
 - **Privacy and limits:** data-minimized summaries, scan diagnostics and resource budgets.
 

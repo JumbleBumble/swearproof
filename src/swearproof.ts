@@ -24,6 +24,7 @@ import type {
     SwearproofResult,
     TextFragment,
 } from './types.js';
+import { applyContext } from './policy/context.js';
 import { applyMatchPolicy, type MatchPolicy } from './policy/apply.js';
 import {
     DEFAULT_EVASION_THRESHOLD,
@@ -75,6 +76,7 @@ const MAX_CACHE_WEIGHT_ESTIMATE = 8 * 1024 * 1024;
 const MARKS = /\p{M}+/gu;
 const NON_ASCII = /\P{ASCII}/u;
 const DEFAULT_IGNORABLES = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+const SPACED_LETTERS = /^\S(?:\s+\S)+$/u;
 const BIDI_ONLY_CONFIDENCE: ConfidenceLevel = 'ambiguous';
 
 interface CompiledWord {
@@ -93,6 +95,8 @@ interface KeywordPattern {
     readonly prefixWildcard: boolean;
     readonly suffixWildcard: boolean;
     readonly contextualBody?: string;
+    readonly inflected?: readonly KeywordPattern[];
+    readonly exactEnd?: boolean;
 }
 
 interface TrackedText {
@@ -229,6 +233,7 @@ export class Swearproof {
                         word,
                         undefined,
                         this.detection.separators,
+                        options.inflections,
                     ),
                     raw: false,
                 })),
@@ -270,6 +275,15 @@ export class Swearproof {
             const snapshot = {
                 ...rule,
                 allowedWords: [...(rule.allowedWords ?? [])],
+                context: rule.context && {
+                    ...rule.context,
+                    cues: {
+                        directed: [...(rule.context.cues?.directed ?? [])],
+                        notDirected: [
+                            ...(rule.context.cues?.notDirected ?? []),
+                        ],
+                    },
+                },
             };
             if (rule.mode === 'literal') {
                 const flags = rule.caseSensitive ? 'gu' : 'giu';
@@ -304,6 +318,7 @@ export class Swearproof {
                         rule.term,
                         spec,
                         this.detection.separators,
+                        rule.inflections,
                     ),
                     raw: false,
                 },
@@ -406,23 +421,52 @@ export class Swearproof {
         const rules = new Map(
             this.structuredRules.map(({ rule }) => [rule.id, rule]),
         );
+        const scored = applyMatchPolicy(text, matches, (match) => {
+            const rule =
+                match.ruleId === undefined
+                    ? undefined
+                    : rules.get(match.ruleId);
+            if (!rule) return this.matchPolicy;
+            return {
+                ...this.matchPolicy,
+                numericMatches:
+                    rule.numericMatches ?? this.matchPolicy.numericMatches,
+                threshold: rule.threshold ?? this.matchPolicy.threshold,
+                strict: rule.strict === true,
+                review: rule.action === 'review',
+            };
+        });
+        /* Context runs last so evasion scoring cannot raise its verdict. */
         return deduplicateMatches(
-            applyMatchPolicy(text, matches, (match) => {
-                const rule =
+            scored.flatMap((match) => {
+                const context =
                     match.ruleId === undefined
                         ? undefined
-                        : rules.get(match.ruleId);
-                if (!rule) return this.matchPolicy;
-                return {
-                    ...this.matchPolicy,
-                    numericMatches:
-                        rule.numericMatches ?? this.matchPolicy.numericMatches,
-                    threshold: rule.threshold ?? this.matchPolicy.threshold,
-                    strict: rule.strict === true,
-                    review: rule.action === 'review',
-                };
+                        : rules.get(match.ruleId)?.context;
+                if (!context) return [match];
+                return applyContext(text, match, context) ?? [];
             }),
         );
+    }
+
+    /* A cue from another fragment counts as spanning fragments. */
+    private directedByOtherFragment(
+        match: SwearproofMatch,
+        fragments: readonly TextFragment[],
+        spans: ReturnType<typeof mapMatchToFragments>,
+    ): boolean {
+        if (match.context?.verdict !== 'directed' || spans.length !== 1)
+            return false;
+        const context = this.structuredRules.find(
+            ({ rule }) => rule.id === match.ruleId,
+        )!.rule.context!;
+        const { fragmentId, sourceSpans } = spans[0];
+        const alone = applyContext(
+            fragments.find(({ id }) => id === fragmentId)!.text,
+            { ...match, sourceSpans },
+            context,
+        );
+        return alone?.context?.verdict !== 'directed';
     }
 
     /** Return metadata without configured terms, glyph evidence or decoded payloads. */
@@ -782,7 +826,12 @@ export class Swearproof {
                     ...new Set(fragmentMatches.map((item) => item.fragmentId)),
                 ];
                 if (
-                    contributingIds.length < 2 ||
+                    (contributingIds.length < 2 &&
+                        !this.directedByOtherFragment(
+                            match,
+                            fragments,
+                            fragmentMatches,
+                        )) ||
                     (match.disposition !== 'actionable' &&
                         !options.includeInformational)
                 ) {
@@ -1581,6 +1630,7 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
         'numericMatches',
         'evasion',
         'masking',
+        'inflections',
     ]);
     if (!root) return issues;
     const numeric = (v: unknown, path: string) => {
@@ -1600,6 +1650,8 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
     numeric(root.numericMatches, 'numericMatches');
     if (root.masking !== undefined && typeof root.masking !== 'boolean')
         add('masking', 'type', 'must be boolean');
+    if (root.inflections !== undefined && typeof root.inflections !== 'boolean')
+        add('inflections', 'type', 'must be boolean');
     if (root.evasion !== undefined) {
         const evasion = object(root.evasion, 'evasion', [
             'enabled',
@@ -1679,6 +1731,8 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
                     'numericMatches',
                     'threshold',
                     'strict',
+                    'inflections',
+                    'context',
                 ]);
                 if (!rule) continue;
                 if (
@@ -1769,6 +1823,17 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
                     typeof rule.strict !== 'boolean'
                 )
                     add(path + '.strict', 'type', 'must be boolean');
+                if (
+                    rule.inflections !== undefined &&
+                    (typeof rule.inflections !== 'boolean' ||
+                        rule.mode !== 'keyword')
+                )
+                    add(
+                        path + '.inflections',
+                        'type',
+                        'only keyword rules accept a boolean inflections',
+                    );
+                validateContext(rule.context, path + '.context', add);
                 if (rule.allowedWords !== undefined) {
                     const nested =
                         rule.mode === 'literal'
@@ -1899,6 +1964,50 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
     return issues;
 }
 
+function validateContext(
+    value: unknown,
+    path: string,
+    add: (
+        path: string,
+        code: ConfigurationIssue['code'],
+        message: string,
+    ) => void,
+): void {
+    if (value === undefined) return;
+    const isObject = (item: unknown): item is Record<string, unknown> =>
+        !!item && typeof item === 'object' && !Array.isArray(item);
+    if (!isObject(value)) return add(path, 'type', 'must be an object');
+    for (const key of Object.keys(value))
+        if (!['require', 'otherwise', 'cues'].includes(key))
+            add(`${path}.${key}`, 'unknown-key', 'unknown option');
+    if (value.require !== 'directed')
+        add(path + '.require', 'type', 'must be directed');
+    if (![undefined, 'review', 'ignore'].includes(value.otherwise as string))
+        add(path + '.otherwise', 'type', 'must be review or ignore');
+    const { cues } = value;
+    if (cues === undefined) return;
+    if (!isObject(cues))
+        return add(path + '.cues', 'type', 'must be an object');
+    for (const [key, list] of Object.entries(cues)) {
+        const at = `${path}.cues.${key}`;
+        if (key !== 'directed' && key !== 'notDirected')
+            add(at, 'unknown-key', 'unknown option');
+        else if (list === undefined) continue;
+        else if (!Array.isArray(list) || list.length > 64)
+            add(at, 'type', 'must be an array of at most 64 phrases');
+        else if (
+            !list.every(
+                (cue) =>
+                    typeof cue === 'string' &&
+                    cue.length <= 256 &&
+                    cue.split('{term}').length === 2 &&
+                    /[\p{L}\p{N}@]/u.test(cue.replace('{term}', '')),
+            )
+        )
+            add(at, 'type', 'each phrase needs {term} once and other words');
+    }
+}
+
 function validateStringList(
     value: readonly string[] | undefined,
     name: string,
@@ -1952,6 +2061,7 @@ function compileWord(
     word: string,
     spec = parseWildcard(word),
     separators = true,
+    inflections = false,
 ): KeywordPattern[] {
     const { body, prefixWildcard, suffixWildcard } = spec;
     const characters = [...normalizeText(body)].filter(
@@ -1983,7 +2093,31 @@ function compileWord(
         /^[a-z]{4,}$/u.test(normalizedBody)
             ? normalizedBody
             : undefined;
-    return [{ units, prefixWildcard, suffixWildcard, contextualBody }];
+    const inflected =
+        inflections && !suffixWildcard
+            ? inflectionsOf(normalizedBody).flatMap((form) =>
+                  compileWord(
+                      form,
+                      { body: form, prefixWildcard, suffixWildcard },
+                      separators,
+                  ).map((pattern) => ({
+                      ...pattern,
+                      contextualBody: undefined,
+                      exactEnd: form === `${normalizedBody}es`,
+                  })),
+              )
+            : undefined;
+    return [
+        { units, prefixWildcard, suffixWildcard, contextualBody, inflected },
+    ];
+}
+
+/* English plural and past forms; other spellings need their own entry. */
+function inflectionsOf(body: string): string[] {
+    if (!/[a-z]$/u.test(body)) return [];
+    const forms = [`${body}s`, body.endsWith('e') ? `${body}d` : `${body}ed`];
+    if (/(?:[sxzo]|ch|sh)$/u.test(body)) forms.push(`${body}es`);
+    return forms;
 }
 
 function buildCharacterAliases(): Map<string, Set<string>> {
@@ -2490,10 +2624,34 @@ function findKeywordMatches(
         .get('starts', text, () => new StartIndex(text, startRules(policy)))
         .starts(pattern.units[0].character);
     for (const start of pattern.prefixWildcard ? starts.all : starts.bounded) {
-        const end = matchKeywordAt(text, pattern, start, policy, report);
+        const end = matchInflectedAt(text, pattern, start, policy, report);
         if (end >= 0) matches.push({ start, end });
     }
     return matches;
+}
+
+/* Longest end of the word or one of its inflected forms. */
+function matchInflectedAt(
+    text: string,
+    pattern: KeywordPattern,
+    start: number,
+    policy: DetectionPolicy,
+    report?: (reason: ScanLimitation) => void,
+): number {
+    const base = matchKeywordAt(text, pattern, start, policy, report);
+    let longest = base;
+    for (const form of pattern.inflected ?? []) {
+        const end = matchKeywordAt(text, form, start, policy, report);
+        if (end <= longest) continue;
+        if (
+            base >= 0 &&
+            /\s/u.test(text.slice(base, end)) &&
+            !SPACED_LETTERS.test(text.slice(start, base))
+        )
+            continue;
+        longest = end;
+    }
+    return longest;
 }
 
 function matchKeywordAt(
@@ -2527,7 +2685,9 @@ function matchKeywordAt(
             const following = pattern.units[i + 1]?.character;
             for (
                 let extra = 0;
-                policy.repetitions && extra < MAX_MATCH_REPETITIONS;
+                policy.repetitions &&
+                !(pattern.exactEnd && following === undefined) &&
+                extra < MAX_MATCH_REPETITIONS;
                 extra++
             ) {
                 if (
@@ -2903,6 +3063,7 @@ function summarizeResult(result: SwearproofResult): SwearproofSummary {
                       },
                   }
                 : {}),
+            ...(match.context ? { context: { ...match.context } } : {}),
             sourceSpans: match.sourceSpans.map(({ start, end }) => ({
                 start,
                 end,

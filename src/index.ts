@@ -30,6 +30,10 @@ export type {
     EvasionSignal,
     EvasionAssessment,
     EvasionOptions,
+    ContextRule,
+    ContextVerdict,
+    ContextCue,
+    ContextAssessment,
 } from './types.js';
 export { SWEARPROOF_LIMITS } from './limits.js';
 export { getMatchRanges, censorResult } from './ranges.js';

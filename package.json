@@ -1,6 +1,6 @@
 {
     "name": "swearproof",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "private": false,
     "description": "Unicode-aware profanity filter and content moderation library for Node.js. Detects and censors bad words disguised with leetspeak, homoglyphs or invisible characters.",
     "license": "MIT",

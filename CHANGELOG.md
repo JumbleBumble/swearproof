@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Added: opt-in `inflections` option, which also matches the `s`, `es` and `ed` forms of `blockedWords`.
+- Added: `context` on structured rules, so a term is only actionable when it looks aimed at someone (English), with custom cues and optional ignoring of non-directed use.
+- Added: `inflections` on keyword rules.
+- Added: `context` on matches and summaries for rules that require it.
+
 ## 0.4.0
 
 - Faster scans. On one test machine 16k character inputs ran 25% to 70% faster, with the smallest gain on lookalike-heavy abuse.

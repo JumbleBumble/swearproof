@@ -21,6 +21,7 @@ Constructors validate the configuration and compile the rules. Empty configurati
 | `allowedWords`       | readonly string[]             | []                          | Exceptions covering keyword matches                                                |
 | `rules`              | readonly SwearproofRule[]     | []                          | Independently identified keyword or literal rules                                  |
 | `numericMatches`     | 'ignore', 'review', 'enforce' | 'review'                    | Handling of [numeric-only matches](#numeric-matches)                               |
+| `inflections`        | boolean                       | false                       | [Plural and past forms](#inflections) of `blockedWords`                            |
 | `masking`            | boolean                       | false                       | Review-only [masked words](#masked-words)                                          |
 | `evasion`            | EvasionOptions                | Enabled, threshold 3        | [Evasion scoring](#evasion-scoring)                                                |
 | `detection`          | DetectionOptions              | All enabled                 | Keyword technique switches                                                         |
@@ -45,6 +46,8 @@ Legacy keyword patterns accept `cat` for a word, `cat*` for a prefix, `*cat` for
 | `allowedWords`   | readonly string[]                                               | []       |
 | `numericMatches` | `'ignore' \| 'review' \| 'enforce'` (keyword only)              | Global   |
 | `threshold`      | integer 1–100 (keyword only)                                    | Global   |
+| `inflections`    | boolean (keyword only)                                          | false    |
+| `context`        | see [Directed context](#directed-context)                       | none     |
 | `strict`         | boolean (keyword only)                                          | false    |
 
 Keyword rules use the same obfuscation-resistant techniques as legacy keywords. Literal rules compare original input without transformations. Asterisks in a structured term are ordinary characters. The boundary options are:
@@ -63,11 +66,72 @@ Review rules report informational findings even when the underlying detection is
 
 Use legacy lists for large dictionaries. Structured keyword scans run separately to preserve rule-specific exceptions.
 
+## Directed context
+
+`context: { require: 'directed' }` on a rule reports how a match is used, so a term can be actionable only when it looks aimed at someone.
+
+```js
+new Swearproof({
+    rules: [
+        {
+            id: 'insult',
+            term: 'dumbass',
+            mode: 'keyword',
+            inflections: true,
+            context: { require: 'directed', otherwise: 'ignore' }, // otherwise defaults to 'review'
+        },
+    ],
+});
+```
+
+| `match.context.verdict` | Example                         | Result                               |
+| ----------------------- | ------------------------------- | ------------------------------------ |
+| `directed`              | `you're such a dumbass`         | Unchanged by context                 |
+| `unsure`                | `what a dumbass`                | Informational                        |
+| `not-directed`          | `the word dumbass is offensive` | Informational, or dropped (`ignore`) |
+| (self-directed)         | `i'm such a dumbass`            | Not reported                         |
+
+The built-in cues are written to work with any term, so questions such as `are you {term}?` stay `unsure`, while requests such as `can you not be a {term}` are `directed`. How a phrase reads can still depend on the word, so add custom cues where needed.
+
+Set `otherwise: 'ignore'` to drop `not-directed` matches. `unsure` matches are always kept for review. A `directed` verdict never raises a match that other settings made informational. `match.context.cue` names the pattern that decided.
+
+Add your own phrases for slang or other languages. Each contains `{term}` once, must sit directly around the match, and is checked before the built-in cues (`notDirected` first):
+
+```js
+context: {
+    require: 'directed',
+    cues: { directed: ['eres un {term}'], notDirected: ['fire {term}'] },
+}
+```
+
+Limits:
+
+- Cues are heuristics for English, read within one sentence. They do not know who a reply is aimed at.
+- Keep the term out of `blockedWords`, which would report it regardless of context.
+- Encoded, rotated and bidirectional matches are `unsure`.
+- In `analyzeFragments`, a cue in another fragment can make a match `directed`; `fragmentIds` then lists only the fragment holding the term.
+
+Rules take their own `inflections: true` (keyword only), which the top-level option does not set.
+
 ## Numeric matches
 
 A leetspeak match written only in digits, punctuation and symbols, such as `455` for `ass`, is numeric-only. `review` (default) reports it as informational, `ignore` drops it and `enforce` keeps it. Terms without letters and raw patterns are unaffected.
 
 A code made of one uppercase letter and digits, such as `A55`, is handled the same way. Lowercase `a55` still matches.
+
+## Inflections
+
+`inflections: true` also matches the `s`, `es` and `ed` forms of each term in `blockedWords`, so `fuck` covers `fucks` and `fucked`. It is meant for imported word lists and dictionaries, where adding `*` to every term would also match unrelated words. Matches report the configured term and follow your other detection settings.
+
+- `es` is added only after `s`, `x`, `z`, `o`, `ch` and `sh`, and its final letter cannot be stretched, so `ass` does not match `assess`.
+- A term ending in `e` takes `d` instead of `ed`.
+- Only terms ending in a letter from `a` to `z` are extended. Terms ending in `*` already cover any ending.
+- Other spellings, such as `ing`, `er`, `ies` or a doubled consonant, need their own entry or a wildcard.
+- A suffix written as a separate word is not joined, unless the term itself is spaced out, as in `f u c k s`.
+- Allowlist entries are not extended. List each form you want exempted.
+- Structured rules and `masking` are not affected.
+
+Some extended terms are ordinary words (`ho` becomes `hoes`), so allowlist the ones you need. Extending every term also adds some scan time with large lists.
 
 ## Masked words
 
