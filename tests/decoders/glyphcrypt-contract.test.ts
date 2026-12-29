@@ -10,7 +10,7 @@ const PRESETS = [
 
 type Preset = (typeof PRESETS)[number];
 
-// Synthetic neutral test frames, not an upstream encoder implementation.
+// not an upstream encoder implementation.
 function carrier(
     bytes: readonly number[],
     preset: Preset,

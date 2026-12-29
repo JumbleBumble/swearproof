@@ -21,11 +21,10 @@ const LOOKALIKE_METHODS = new Set([
     'uts39',
     'unicode-keyword',
 ]);
-// Digits with only punctuation, spacing, currency or ASCII symbols around them.
 const NUMERIC_ONLY = /^(?:(?!\p{L})[\p{Nd}\p{P}\p{Z}\p{Sc}\p{ASCII}])+$/u;
+const LETTER_DIGIT_CODE = /^\p{Lu}\p{Nd}{2,}$/u;
 
 function isNumericOnly(text: string, match: SwearproofMatch): boolean {
-    // Configured literals and terms without letters are meant as written.
     if (!/\p{L}/u.test(match.word)) return false;
     if (
         match.methodIds.some(
@@ -36,7 +35,10 @@ function isNumericOnly(text: string, match: SwearproofMatch): boolean {
     const value = match.sourceSpans
         .map(({ start, end }) => text.slice(start, end))
         .join('');
-    return /\p{Nd}/u.test(value) && NUMERIC_ONLY.test(value);
+    return (
+        /\p{Nd}/u.test(value) &&
+        (NUMERIC_ONLY.test(value) || LETTER_DIGIT_CODE.test(value))
+    );
 }
 
 function countLookalikes(match: SwearproofMatch): number {
@@ -80,7 +82,6 @@ export function applyMatchPolicy(
             match.disposition !== 'informational' ||
             policy.review ||
             !match.methodIds.some((id) => LOOKALIKE_METHODS.has(id)) ||
-            // Observed visual hypotheses never enforce on their own.
             match.evidence.some(
                 ({ details }) => details?.transformation === 'observed-visual',
             )

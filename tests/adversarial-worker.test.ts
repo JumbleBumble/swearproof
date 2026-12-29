@@ -8,7 +8,6 @@ function runIsolated(
         const child = spawn(process.execPath, ['-e', script], {
             cwd: process.cwd(),
             windowsHide: true,
-            // Keep Node warnings and errors visible outside the result stream.
             stdio: ['ignore', 'pipe', 'inherit'],
         });
         let output = '';

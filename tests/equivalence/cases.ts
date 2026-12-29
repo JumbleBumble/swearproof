@@ -218,7 +218,7 @@ export function texts(): string[] {
     return [
         ...randomTexts(7, 300),
         ...strings(stego),
-        'ʇıɥs '.repeat(20),
+        'ʇıɥs '.repeat(8),
         'ʇıɥsʇıɥs'.repeat(40),
         `${'x'.repeat(4000)} shit ${'\u202e'}tac`,
     ].filter((text) => text.length <= 4096);

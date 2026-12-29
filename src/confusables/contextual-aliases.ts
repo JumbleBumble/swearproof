@@ -14,8 +14,6 @@ export interface ContextualMatch extends SourceSpan {
     readonly alias: ContextualAlias;
 }
 
-// Targets come from the existing licensed dependency. Only individually
-// selected shapes are eligible, not the dependency's full mapping table.
 const aliases = new Map<string, ContextualAlias>();
 for (const source of '⅁⅄∀∩⊖⊝⊥⍵⍶♭꒝꒤') {
     const target = confusablesMap.get(source)?.toLowerCase();

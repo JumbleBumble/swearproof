@@ -14,7 +14,7 @@ export const SWEARPROOF_LIMITS = Object.freeze({
     scanCandidates: 262_144,
     keywordExtraRepetitions: 256,
     orientationTokenCodePoints: 256,
-    orientationCandidates: 16,
+    orientationCandidates: 4_096,
     bidirectionalCodeUnits: 4_096,
     decoderInputCodePoints: 4_096,
     decoderPayloadBytes: 256,

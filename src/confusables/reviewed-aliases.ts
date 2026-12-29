@@ -8,8 +8,7 @@ interface ReviewedAlias {
 }
 
 // Only individually reviewed code points, not all symbols in either data set.
-// Derive targets from the existing licensed sources, rather than reproducing
-// the fallback matcher's character table. See docs/mapping-sources.md.
+// Derive targets from the existing licensed sources. See docs/mapping-sources.md.
 const standardSources = '×ƽ᙮℮⍴⍺⤫⤬⨯∪⊤⋃╳⟙🝨';
 const directSources = '¢¥©฿₣₥₦₩₫€₭₱₲₳₵℗℞℟└⎳❌🞨🞩🞪🞫🞬†○◯☾❍⨰';
 const reviewed = new Map<string, ReviewedAlias>();

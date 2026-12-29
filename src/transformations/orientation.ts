@@ -29,7 +29,7 @@ const MIN_ORIENTATION_EVIDENCE = 3;
 const MIN_DISTINCT_ORIENTATION_ANCHORS = 2;
 
 // Named turned forms are a stronger structural signal than ordinary
-// visual approximations, but also occur naturally in phonetic notation.
+// visual approximations.
 const ORIENTATION_ANCHORS = new Set('ɐǝℲɥᴉʞɯɹʇʌʍʎ');
 
 export function createOrientationRepresentations(
@@ -182,8 +182,6 @@ export function summarizeOrientationMatchEvidence(
         }
 
         mappingEvidence.push(evidence);
-        // ASCII rotations and lowercase fallbacks are reported but do not
-        // satisfy the exact non-ASCII evidence threshold.
         if (!ORIENTATION_EVIDENCE.has(evidence.source)) {
             continue;
         }

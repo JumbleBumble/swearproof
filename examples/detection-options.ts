@@ -15,5 +15,5 @@ const strict = new Swearproof({
 });
 assert.equal(normal.hasMatch('t.a.r.g.e.t'), true);
 assert.equal(strict.hasMatch('t.a.r.g.e.t'), false);
-assert.equal(strict.hasMatch('ｔａｒｇｅｔ'), true); // Baseline normalization remains active.
+assert.equal(strict.hasMatch('ｔａｒｇｅｔ'), true);
 console.log(strict.analyzeDetailed('target').disabledTechniques);

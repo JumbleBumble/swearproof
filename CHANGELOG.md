@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Faster scans. On one test machine 16k character inputs ran 25% to 70% faster, with the smallest gain on lookalike-heavy abuse.
+- Fixed: 16 or more rotated words no longer stop a later rotated word from being checked. `orientationCandidates` is now 4096.
+- Changed: uppercase letter and digit codes such as `A55` follow `numericMatches`, which reports them for review by default.
+- Added: opt-in `masking` option and the `masked` method ID.
+
 ## 0.3.0
 
 - Much faster scans with large word lists. Each word is now tried only where its first letter can appear.

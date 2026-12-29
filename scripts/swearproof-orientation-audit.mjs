@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { Swearproof } from '../dist/index.js';
 import { createOrientationRepresentations } from '../dist/transformations/orientation.js';
 
-// Keep the ordinary dictionary independent of the generated representations.
 // Use exact, prefix, suffix and substring rules. Never load a bot dictionary.
 const blockedWords = [
     'target',
@@ -196,8 +195,6 @@ console.log(
             totals,
             hits,
             probes,
-            // Constructed phonetic strings and repeated glyphs are stress
-            // cases. They do not represent ordinary messages.
             challenges: [
                 probe('ɹʌnɐ', 'auvr'),
                 probe('ɹʌʃɐ', 'aʃvr'),

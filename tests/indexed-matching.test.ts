@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Swearproof } from '../dist/index.js';
+import { Swearproof } from '../src/index.js';
 import { digests } from './equivalence/cases.js';
 
 const recorded = JSON.parse(

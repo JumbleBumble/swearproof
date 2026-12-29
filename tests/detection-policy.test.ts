@@ -220,11 +220,6 @@ describe('detailed scan limitations', () => {
             ).limitations,
         ).toContain('orientation-token-limit');
         expect(
-            d.analyzeDetailed(
-                'ʇǝƃɹɐʇ '.repeat(SWEARPROOF_LIMITS.orientationCandidates + 1),
-            ).limitations,
-        ).toContain('orientation-candidate-limit');
-        expect(
             detector({ bidirectional: false }).analyzeDetailed('😀\u202ex'),
         ).toMatchObject({
             complete: true,

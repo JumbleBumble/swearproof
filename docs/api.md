@@ -48,7 +48,7 @@ A `SwearproofMatch` includes:
 
 Confidence expresses a heuristic evidence classification, **not a probability** or an enforcement decision. High indicates a stronger match interpretation; ambiguous and low indicate uncertainty. Review-only structured rules and some visual or encoded paths can remain informational regardless of confidence. Read the disposition rather than enforcing on confidence alone.
 
-Method IDs are `raw-literal`, `unicode-keyword`, `supplementary`, `uts39`, `orientation`, `glyphcrypt` and `bidi-visual`. Individual evidence records may have optional `details` with implementation-specific strings, numbers and booleans; don't assume every method has the same keys. Evidence with no coordinateSpace refers to original text, `decoded` refers to decoded text, and `combined` refers to a joined fragment representation.
+Method IDs are `raw-literal`, `unicode-keyword`, `supplementary`, `uts39`, `orientation`, `glyphcrypt`, `bidi-visual` and `masked`. Individual evidence records may have optional `details` with implementation-specific strings, numbers and booleans; don't assume every method has the same keys. Evidence with no coordinateSpace refers to original text, `decoded` refers to decoded text, and `combined` refers to a joined fragment representation.
 
 ## Ranges and censoring
 
@@ -97,7 +97,7 @@ Detailed results expose the normal result or null, `aborted`, `complete`, distin
 | Limitation                      | Meaning                                                               |
 | ------------------------------- | --------------------------------------------------------------------- |
 | orientation-token-limit         | Candidate token exceeds orientation code-point bound                  |
-| orientation-candidate-limit     | Orientation candidate cap reached                                     |
+| orientation-candidate-limit     | Orientation candidate cap reached; not reachable within input limits  |
 | bidirectional-length-limit      | Input beyond bidi visual length bound                                 |
 | bidirectional-supplementary     | Bidi visual processing cannot track supplementary characters reliably |
 | decoder-input-limit             | Encoded scan input beyond decoder bound                               |

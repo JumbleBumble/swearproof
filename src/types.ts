@@ -11,7 +11,8 @@ export type DetectionMethodId =
     | 'uts39'
     | 'orientation'
     | 'glyphcrypt'
-    | 'bidi-visual';
+    | 'bidi-visual'
+    | 'masked';
 
 /** Zero-based, end-exclusive UTF-16 coordinates in the indicated source. */
 export interface SourceSpan {
@@ -196,6 +197,8 @@ export interface ScanBudgetOptions {
 export interface SwearproofOptions {
     /** Defaults to review. */
     readonly numericMatches?: NumericMatchPolicy;
+    /** Review-only matching of *, # and @ used as hidden letters. Disabled by default. */
+    readonly masking?: boolean;
     /** Escalation of uncertain lookalike matches. Enabled by default. */
     readonly evasion?: EvasionOptions;
     readonly budget?: ScanBudgetOptions;

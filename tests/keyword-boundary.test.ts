@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { Swearproof } from '../dist/index.js';
 
 describe('keyword terminal repetition boundaries', () => {
-    // Isolate separator and repetition behavior from confusable matching.
     const detection = { confusables: false };
     it.each([
         ['target', 'target target', '****** ******', [0, 7]],

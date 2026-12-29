@@ -41,7 +41,11 @@ function getSkeleton(
     let offset = 0;
     for (const character of value) {
         const owner = ownersByCodeUnit?.[offset] ?? '';
-        for (const decomposed of character.normalize('NFD')) {
+        const decomposition =
+            character.charCodeAt(0) < 0x80
+                ? character
+                : character.normalize('NFD');
+        for (const decomposed of decomposition) {
             characters.push(decomposed);
             owners.push(owner ? [owner] : []);
         }
@@ -68,9 +72,10 @@ function getSkeleton(
         }
 
         if (replacement !== undefined) {
-            const contributingOwners = [
-                ...new Set(owners.slice(index, replacementEnd).flat()),
-            ];
+            const contributingOwners =
+                replacementEnd === index + 1
+                    ? owners[index]
+                    : [...new Set(owners.slice(index, replacementEnd).flat())];
             for (const character of replacement.normalize('NFD')) {
                 result += character;
                 resultOwners.push(contributingOwners);
@@ -89,9 +94,8 @@ function getSkeleton(
     for (const character of result) {
         const ownerSet = resultOwners[resultIndex] ?? [];
         normalized += character;
-        normalizedOwners.push(
-            ...Array.from({ length: character.length }, () => ownerSet),
-        );
+        for (let unit = 0; unit < character.length; unit++)
+            normalizedOwners.push(ownerSet);
         resultIndex++;
     }
 

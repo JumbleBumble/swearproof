@@ -21,6 +21,7 @@ Constructors validate the configuration and compile the rules. Empty configurati
 | `allowedWords`       | readonly string[]             | []                          | Exceptions covering keyword matches                                                |
 | `rules`              | readonly SwearproofRule[]     | []                          | Independently identified keyword or literal rules                                  |
 | `numericMatches`     | 'ignore', 'review', 'enforce' | 'review'                    | Handling of [numeric-only matches](#numeric-matches)                               |
+| `masking`            | boolean                       | false                       | Review-only [masked words](#masked-words)                                          |
 | `evasion`            | EvasionOptions                | Enabled, threshold 3        | [Evasion scoring](#evasion-scoring)                                                |
 | `detection`          | DetectionOptions              | All enabled                 | Keyword technique switches                                                         |
 | `steganography`      | object                        | Disabled, action log        | Optional style-bit payload scanning                                                |
@@ -65,6 +66,12 @@ Use legacy lists for large dictionaries. Structured keyword scans run separately
 ## Numeric matches
 
 A leetspeak match written only in digits, punctuation and symbols, such as `455` for `ass`, is numeric-only. `review` (default) reports it as informational, `ignore` drops it and `enforce` keeps it. Terms without letters and raw patterns are unaffected.
+
+A code made of one uppercase letter and digits, such as `A55`, is handled the same way. Lowercase `a55` still matches.
+
+## Masked words
+
+`masking: true` reports words that hide letters with `*`, `#` or `@`, such as `f**k`, as informational. It never affects `hasMatch()` or `censor()`. The first and last characters must be literal letters, the length must equal the term, and the term needs at least four letters and no wildcard. Fragment joins and structured rules are not covered.
 
 ## Evasion scoring
 
@@ -170,7 +177,7 @@ The frozen `SWEARPROOF_LIMITS` object exposes all of the following. Counts are U
 | scanCandidates             | 262,144           |
 | keywordExtraRepetitions    | 256               |
 | orientationTokenCodePoints | 256 code points   |
-| orientationCandidates      | 16                |
+| orientationCandidates      | 4096              |
 | bidirectionalCodeUnits     | 4,096             |
 | decoderInputCodePoints     | 4,096 code points |
 | decoderPayloadBytes        | 256 bytes         |

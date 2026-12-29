@@ -6,7 +6,6 @@ import {
     reviewedAlias,
 } from '../dist/confusables/reviewed-aliases.js';
 
-// Isolate the native confusable and leetspeak policy from repetitions.
 const detection = { repetitions: false };
 describe('reviewed native aliases', () => {
     it.each([

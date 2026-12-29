@@ -223,7 +223,6 @@ if (result?.disposition !== 'actionable' || !ranges.length || issues.length) thr
         [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'],
         consumer,
     );
-    // Keep the bytes we actually installed and tested. A second pack can differ.
     let artifact;
     if (keep) {
         const dir = join(root, '.release');

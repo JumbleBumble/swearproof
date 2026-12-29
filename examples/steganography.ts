@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { Swearproof } from 'swearproof';
 
-// Neutral fullwidth-style test frame containing the configured term "ok".
 // Reference fixture and generator attribution: tests/fixtures/glyphcrypt-neutral.json.
 const text = 'aaaaaaａaaａａaａａａａaａａaａaａａ';
 const detector = new Swearproof({

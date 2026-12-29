@@ -61,6 +61,7 @@ import {
     createOrientationRepresentations,
     summarizeOrientationMatchEvidence,
 } from './transformations/orientation.js';
+import { findMaskedWords } from './matching/masked.js';
 import { hasUts39Mapping, toUts39SkeletonWithOwners } from './uts39.js';
 
 const MAX_INPUT_CODE_UNITS = SWEARPROOF_LIMITS.inputCodeUnits;
@@ -72,6 +73,7 @@ const MAX_CONFIG_TOTAL_CODE_UNITS = SWEARPROOF_LIMITS.listCodeUnits;
 const MAX_MATCH_REPETITIONS = SWEARPROOF_LIMITS.keywordExtraRepetitions;
 const MAX_CACHE_WEIGHT_ESTIMATE = 8 * 1024 * 1024;
 const MARKS = /\p{M}+/gu;
+const NON_ASCII = /\P{ASCII}/u;
 const DEFAULT_IGNORABLES = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
 const BIDI_ONLY_CONFIDENCE: ConfidenceLevel = 'ambiguous';
 
@@ -154,6 +156,7 @@ export class Swearproof {
         exceptions?: readonly RegExp[];
     }[];
     private readonly allowedWords: readonly KeywordPattern[];
+    private readonly maskableWords: readonly string[];
     private readonly steganographyEnabled: boolean;
     private readonly steganographyAction: 'log' | 'enforce';
     private readonly cacheEnabled: boolean;
@@ -238,6 +241,9 @@ export class Swearproof {
         this.allowedWords = allowedWords.flatMap((word) =>
             compileWord(word, undefined, this.detection.separators),
         );
+        this.maskableWords = options.masking
+            ? blockedWords.filter((word) => /^\p{L}+$/u.test(word))
+            : [];
         this.steganographyEnabled = options.steganography?.enabled === true;
         const action = options.steganography?.action;
         if (action !== undefined && action !== 'log' && action !== 'enforce') {
@@ -1198,6 +1204,15 @@ export class Swearproof {
             for (const m of accepted) matches.push(m);
         }
         if (options.transforms) {
+            if (this.maskableWords.length)
+                matches.push(
+                    ...this.analyzeMasked(
+                        text,
+                        options.budget,
+                        memo,
+                        options.report,
+                    ),
+                );
             if (this.detection.confusables)
                 matches.push(
                     ...this.analyzeObservedVisual(
@@ -1401,6 +1416,40 @@ export class Swearproof {
         return matches;
     }
 
+    private analyzeMasked(
+        text: string,
+        budget: ScanBudget,
+        memo: ScanMemo,
+        report?: (reason: ScanLimitation) => void,
+    ): SwearproofMatch[] {
+        const found = findMaskedWords(text, this.maskableWords);
+        if (!found.length) return [];
+        budget.candidate(found.length);
+        const allowed = coverageIndex(
+            findKeywordRanges(
+                text,
+                this.allowedWords,
+                this.detection,
+                budget,
+                memo,
+                report,
+            ),
+        );
+        return found
+            .filter(({ start, end }) => !rangeCovered(allowed, start, end))
+            .map(({ term, start, end }) =>
+                createMatch(
+                    budget,
+                    term,
+                    'masked',
+                    'ambiguous',
+                    'informational',
+                    [{ start, end }],
+                    text,
+                ),
+            );
+    }
+
     private analyzeOrientation(
         text: string,
         budget: ScanBudget,
@@ -1531,6 +1580,7 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
         'budget',
         'numericMatches',
         'evasion',
+        'masking',
     ]);
     if (!root) return issues;
     const numeric = (v: unknown, path: string) => {
@@ -1548,6 +1598,8 @@ function validateOptions(value: unknown): ConfigurationIssue[] {
             add(path, 'range', `must be an integer from ${min} to ${max}`);
     };
     numeric(root.numericMatches, 'numericMatches');
+    if (root.masking !== undefined && typeof root.masking !== 'boolean')
+        add('masking', 'type', 'must be boolean');
     if (root.evasion !== undefined) {
         const evasion = object(root.evasion, 'evasion', [
             'enabled',
@@ -2024,16 +2076,19 @@ function buildSupplementaryEvidence(): Map<string, MappingEvidence[]> {
 }
 
 function normalizeText(value: string): string {
-    return [...value]
-        .map((character) =>
-            (enclosedLetter(character) ?? character)
-                .normalize('NFKC')
-                .normalize('NFKD')
-                .replace(MARKS, '')
-                .replace(DEFAULT_IGNORABLES, '')
-                .toLowerCase(),
-        )
-        .join('');
+    let output = '';
+    for (const character of value) output += normalizeCharacter(character);
+    return output;
+}
+
+function normalizeCharacter(character: string): string {
+    if (character.charCodeAt(0) < 0x80) return character.toLowerCase();
+    return (enclosedLetter(character) ?? character)
+        .normalize('NFKC')
+        .normalize('NFKD')
+        .replace(MARKS, '')
+        .replace(DEFAULT_IGNORABLES, '')
+        .toLowerCase();
 }
 
 function normalizeTracked(value: string): TrackedText {
@@ -2042,10 +2097,13 @@ function normalizeTracked(value: string): TrackedText {
     const sourceIdsByCodeUnit: string[] = [];
     let offset = 0;
     let sourceId = 0;
+    const seen = new Map<string, string>();
     for (const source of value) {
         const span = { start: offset, end: offset + source.length };
         const sourceIdText = `${sourceId}`;
-        const normalized = normalizeText(source);
+        let normalized = seen.get(source);
+        if (normalized === undefined)
+            seen.set(source, (normalized = normalizeCharacter(source)));
         output += normalized;
         for (let index = 0; index < normalized.length; index++) {
             sourceSpansByCodeUnit.push([span]);
@@ -2112,8 +2170,12 @@ function evidenceForSpans(
     configuredWord: string,
     spec = parseWildcard(configuredWord),
 ): MappingEvidence[] {
-    const targetCharacters = new Set([...normalizeText(spec.body)]);
     const evidence: MappingEvidence[] = [];
+    if (
+        !spans.some(({ start, end }) => NON_ASCII.test(input.slice(start, end)))
+    )
+        return evidence;
+    const targetCharacters = new Set([...normalizeText(spec.body)]);
     for (const span of spans) {
         let offset = span.start;
         for (const source of input.slice(span.start, span.end)) {
@@ -2297,12 +2359,10 @@ function deduplicateMatches(
 ): SwearproofMatch[] {
     const unique = new Map<string, SwearproofMatch>();
     for (const match of matches) {
-        const key = JSON.stringify([
-            match.word,
-            match.ruleId ?? null,
-            match.disposition,
-            match.sourceSpans.map((span) => [span.start, span.end]),
-        ]);
+        let key = `${match.disposition}:`;
+        for (const { start, end } of match.sourceSpans)
+            key += `${start}-${end},`;
+        key += `${match.word.length}:${match.word}${match.ruleId ?? ''}`;
         const existing = unique.get(key);
         if (!existing) {
             unique.set(key, match);
@@ -2755,19 +2815,24 @@ function rangeCovered(
 
 function estimateCacheValueWeight(key: unknown, value: unknown): number {
     const keyText = typeof key === 'string' ? key : String(key);
-    let bodyText = '';
-    if (typeof value === 'object' && value !== null) {
-        try {
-            bodyText = JSON.stringify(
-                value instanceof Map ? [...value.values()] : value,
-            );
-        } catch {
-            bodyText = '';
-        }
-    } else if (typeof value === 'string') {
-        bodyText = value;
+    return (keyText.length + countCachedItems(value)) * 2 + 64;
+}
+
+function countCachedItems(value: unknown): number {
+    if (typeof value === 'string') return value.length;
+    if (Array.isArray(value)) return value.length * 32;
+    if (value instanceof Map) {
+        let total = 0;
+        for (const item of value.values()) total += countCachedItems(item);
+        return total;
     }
-    return (keyText.length + bodyText.length) * 2 + 64;
+    if (typeof value === 'object' && value !== null) {
+        let total = 0;
+        for (const item of Object.values(value))
+            total += countCachedItems(item);
+        return total;
+    }
+    return 0;
 }
 
 function cloneTrackedText(tracked: TrackedText): TrackedText {
@@ -2787,7 +2852,7 @@ function countWordCharacters(word: string, spec = parseWildcard(word)): number {
 }
 
 function hasNonAscii(value: string): boolean {
-    return [...value].some((character) => character.codePointAt(0)! > 0x7f);
+    return NON_ASCII.test(value);
 }
 
 function isAmbiguousScript(character: string): boolean {
